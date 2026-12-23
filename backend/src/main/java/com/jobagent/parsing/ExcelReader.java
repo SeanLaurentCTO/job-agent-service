@@ -8,6 +8,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.SortedMap;
+import java.util.TreeMap;
 import org.apache.poi.ss.usermodel.Cell;
 import org.apache.poi.ss.usermodel.DataFormatter;
 import org.apache.poi.ss.usermodel.Row;
@@ -69,6 +71,22 @@ public class ExcelReader implements AutoCloseable {
                 .map(CellRangeAddress::formatAsString)
                 .toList();
         return new Preview(rows, mergedRegions);
+    }
+
+    /** 读取整个子表的非空行，键为行号，按行号升序。 */
+    SortedMap<Integer, Map<String, String>> readNonEmptyRows(String sheetName) {
+        SortedMap<Integer, Map<String, String>> rows = new TreeMap<>();
+        for (Row row : workbook.getSheet(sheetName)) {
+            Map<String, String> cells = readCells(row);
+            if (!cells.isEmpty()) {
+                rows.put(row.getRowNum() + 1, cells);
+            }
+        }
+        return rows;
+    }
+
+    List<CellRangeAddress> mergedRegions(String sheetName) {
+        return workbook.getSheet(sheetName).getMergedRegions();
     }
 
     private Map<String, String> readCells(Row row) {
