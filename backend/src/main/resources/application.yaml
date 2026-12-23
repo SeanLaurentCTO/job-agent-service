@@ -1,0 +1,10 @@
+spring:
+  application:
+    name: job-agent-service
+  threads:
+    virtual:
+      enabled: true
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/job_agent}
+    username: ${DB_USERNAME:job_agent}
+    password: ${DB_PASSWORD:job_agent}

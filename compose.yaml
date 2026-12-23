@@ -1,0 +1,21 @@
+name: job-agent-service
+
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: job_agent
+      POSTGRES_USER: job_agent
+      # 仅供本机开发，端口只绑定 127.0.0.1
+      POSTGRES_PASSWORD: job_agent
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U job_agent -d job_agent"]
+      interval: 3s
+      retries: 20
+
+volumes:
+  postgres-data:
