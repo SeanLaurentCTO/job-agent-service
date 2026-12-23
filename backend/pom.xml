@@ -18,6 +18,7 @@
     <properties>
         <java.version>21</java.version>
         <mybatis-plus.version>3.5.19</mybatis-plus.version>
+        <poi.version>5.5.1</poi.version>
     </properties>
 
     <!-- 用 id "central" 覆盖默认中央仓库，走阿里云镜像 -->
@@ -51,6 +52,11 @@
             <groupId>com.baomidou</groupId>
             <artifactId>mybatis-plus-spring-boot4-starter</artifactId>
             <version>${mybatis-plus.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>org.apache.poi</groupId>
+            <artifactId>poi-ooxml</artifactId>
+            <version>${poi.version}</version>
         </dependency>
         <dependency>
             <groupId>org.postgresql</groupId>
