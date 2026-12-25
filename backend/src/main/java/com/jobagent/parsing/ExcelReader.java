@@ -19,7 +19,12 @@ import org.apache.poi.ss.usermodel.WorkbookFactory;
 import org.apache.poi.ss.util.CellRangeAddress;
 import org.apache.poi.ss.util.CellReference;
 
-/** 只读访问 .xls 和 .xlsx。对外的行号从 1 开始，列用字母表示，与 Excel 显示一致。非线程安全。 */
+/**
+ * 只读访问 .xls 和 .xlsx。对外的行号从 1 开始，列用字母表示，与 Excel 显示一致。非线程安全。
+ *
+ * @author Sean
+ * @date 2026/12/23
+ */
 public class ExcelReader implements AutoCloseable {
 
     static final int MAX_PREVIEW_ROWS = 30;

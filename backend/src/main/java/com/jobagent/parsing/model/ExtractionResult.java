@@ -1,6 +1,6 @@
-package com.jobagent.parsing;
+package com.jobagent.parsing.model;
 
-import com.jobagent.parsing.ParsePlan.GlobalCondition;
+import com.jobagent.parsing.model.ParsePlan.GlobalCondition;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
@@ -10,6 +10,8 @@ import java.util.Map;
  *
  * @param errors        方案本身的错误，需要修改方案；非空时不提取任何岗位
  * @param reviewReasons 需要人工确认的问题
+ * @author Sean
+ * @date 2026/12/23
  */
 public record ExtractionResult(
         Status status,
@@ -19,9 +21,19 @@ public record ExtractionResult(
         List<JobRow> jobs,
         List<GlobalCondition> globalConditions) {
 
-    public enum Status { PASSED, NEEDS_REVIEW, REJECTED }
+    /** 校验结论。 */
+    public enum Status {
+        /** 通过，可以入库 */
+        PASSED,
+        /** 已提取，但需要人工确认 */
+        NEEDS_REVIEW,
+        /** 方案有误，没有提取任何岗位 */
+        REJECTED
+    }
 
     /**
+     * 单个子表的提取统计。
+     *
      * @param rowsAboveHeader 表头之前的非空行，通常是标题
      * @param unmappedColumns 有数据但没有对应标准字段的列，内容保留在 raw 中
      * @param emptyCounts     各标准字段为空的行数
@@ -37,6 +49,8 @@ public record ExtractionResult(
     }
 
     /**
+     * 从表格中提取的一行岗位。
+     *
      * @param fields       标准字段的原文
      * @param headcount    无法识别时为空，minEducation 和 deadline 相同
      * @param raw          整行原始内容，键为列字母

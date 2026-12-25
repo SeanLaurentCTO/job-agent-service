@@ -2,9 +2,11 @@ package com.jobagent.parsing;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.jobagent.parsing.ExtractionResult.JobRow;
-import com.jobagent.parsing.ExtractionResult.SheetReport;
-import com.jobagent.parsing.ExtractionResult.Status;
+import com.jobagent.parsing.model.ExtractionResult;
+import com.jobagent.parsing.model.ExtractionResult.JobRow;
+import com.jobagent.parsing.model.ExtractionResult.SheetReport;
+import com.jobagent.parsing.model.ExtractionResult.Status;
+import com.jobagent.parsing.model.ParsePlan;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
@@ -24,6 +26,12 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import tools.jackson.databind.json.JsonMapper;
 
+/**
+ * 方案检查与岗位提取测试。
+ *
+ * @author Sean
+ * @date 2026/12/23
+ */
 class PlanExtractorTest {
 
     private static final String PLAN = """

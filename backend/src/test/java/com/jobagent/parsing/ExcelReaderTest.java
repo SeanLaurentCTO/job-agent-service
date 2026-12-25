@@ -23,6 +23,12 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
+/**
+ * Excel 读取测试，.xls 和 .xlsx 各验证一遍。
+ *
+ * @author Sean
+ * @date 2026/12/23
+ */
 class ExcelReaderTest {
 
     @TempDir

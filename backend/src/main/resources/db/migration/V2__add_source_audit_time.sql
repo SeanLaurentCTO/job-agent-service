@@ -1,0 +1,3 @@
+ALTER TABLE source
+    ADD COLUMN create_time TIMESTAMPTZ NOT NULL DEFAULT now(),
+    ADD COLUMN update_time TIMESTAMPTZ NOT NULL DEFAULT now();

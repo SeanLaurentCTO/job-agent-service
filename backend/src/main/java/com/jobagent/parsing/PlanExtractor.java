@@ -1,13 +1,15 @@
 package com.jobagent.parsing;
 
 import com.jobagent.parsing.ExcelReader.SheetInfo;
-import com.jobagent.parsing.ExtractionResult.JobRow;
-import com.jobagent.parsing.ExtractionResult.SheetReport;
-import com.jobagent.parsing.ExtractionResult.Status;
-import com.jobagent.parsing.ParsePlan.Evidence;
-import com.jobagent.parsing.ParsePlan.GlobalCondition;
-import com.jobagent.parsing.ParsePlan.SheetPlan;
-import com.jobagent.parsing.ParsePlan.SkipRow;
+import com.jobagent.parsing.model.ExtractionResult;
+import com.jobagent.parsing.model.ExtractionResult.JobRow;
+import com.jobagent.parsing.model.ExtractionResult.SheetReport;
+import com.jobagent.parsing.model.ExtractionResult.Status;
+import com.jobagent.parsing.model.ParsePlan;
+import com.jobagent.parsing.model.ParsePlan.Evidence;
+import com.jobagent.parsing.model.ParsePlan.GlobalCondition;
+import com.jobagent.parsing.model.ParsePlan.SheetPlan;
+import com.jobagent.parsing.model.ParsePlan.SkipRow;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -25,7 +27,12 @@ import java.util.stream.Collectors;
 import org.apache.poi.ss.util.CellRangeAddress;
 import org.apache.poi.ss.util.CellReference;
 
-/** 检查解析方案，并按方案从表格中提取岗位。 */
+/**
+ * 检查解析方案，并按方案从表格中提取岗位。
+ *
+ * @author Sean
+ * @date 2026/12/23
+ */
 public class PlanExtractor {
 
     private static final Pattern COLUMN = Pattern.compile("[A-Z]{1,3}");
@@ -97,7 +104,8 @@ public class PlanExtractor {
         return errors;
     }
 
-    private List<String> validateJobs(SheetPlan sheet, SheetInfo info, SortedMap<Integer, Map<String, String>> rows) {
+    private List<String> validateJobs(SheetPlan sheet, SheetInfo info,
+            SortedMap<Integer, Map<String, String>> rows) {
         List<String> errors = new ArrayList<>();
         if (sheet.headerRows().isEmpty() || Collections.min(sheet.headerRows()) < 1) {
             errors.add("headerRows 不能为空，行号从 1 开始");
@@ -152,7 +160,8 @@ public class PlanExtractor {
     private List<String> validateConditions(SheetPlan sheet, SortedMap<Integer, Map<String, String>> rows) {
         List<String> errors = new ArrayList<>();
         for (GlobalCondition condition : sheet.globalConditions()) {
-            if (isBlank(condition.field()) || condition.value() == null || !evidenceExists(condition.evidence(), rows)) {
+            if (isBlank(condition.field()) || condition.value() == null
+                    || !evidenceExists(condition.evidence(), rows)) {
                 errors.add("通用条件不完整，或原文在对应单元格中不存在：" + condition);
             }
         }

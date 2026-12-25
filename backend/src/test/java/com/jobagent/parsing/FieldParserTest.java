@@ -8,6 +8,12 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
+/**
+ * 字段转换测试。
+ *
+ * @author Sean
+ * @date 2026/12/23
+ */
 class FieldParserTest {
 
     @ParameterizedTest

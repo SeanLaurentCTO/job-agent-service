@@ -8,7 +8,12 @@ import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/** 把原文转换为标准值。没有把握就返回 null，由调用方保留原文，不猜测。 */
+/**
+ * 把原文转换为标准值。没有把握就返回 null，由调用方保留原文，不猜测。
+ *
+ * @author Sean
+ * @date 2026/12/23
+ */
 final class FieldParser {
 
     private static final Pattern HEADCOUNT = Pattern.compile("(\\d{1,6})[人名个]?");
@@ -28,7 +33,8 @@ final class FieldParser {
             return null;
         }
         try {
-            return LocalDate.of(Integer.parseInt(m.group(1)), Integer.parseInt(m.group(2)), Integer.parseInt(m.group(3)));
+            return LocalDate.of(Integer.parseInt(m.group(1)), Integer.parseInt(m.group(2)),
+                    Integer.parseInt(m.group(3)));
         } catch (DateTimeException e) {
             return null;
         }
