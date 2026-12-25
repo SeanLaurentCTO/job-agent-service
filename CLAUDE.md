@@ -22,7 +22,7 @@ com.jobagent.<模块>/
 - 调用方向：controller → service → dao，不得跨层或反向调用。
 - 访问其他模块的数据时，调用对方的 service，不直接调用对方的 dao。
 - DO 不得直接返回给前端，由 service 转换为 VO。
-- `parsing/` 根包下的 `ExcelReader`、`PlanExtractor`、`FieldParser` 是通用解析组件，由 service 调用，不依赖 controller、service 和 dao。
+- `parsing/` 根包下的 `ExcelReader`、`PlanExtractor`、`ConditionChecker` 等类是通用解析组件，由 service 调用，不依赖 controller、service 和 dao。
 - 分层用 ArchUnit 自动检查的工作，等项目功能完成后统一进行，开发阶段不做。
 
 ## 命名
@@ -59,6 +59,6 @@ com.jobagent.<模块>/
 - WSL 没有活动会话时会自动关机，数据库随之停止。测试期间要保持一个 WSL 会话，例如另开终端运行 `wsl`。
 - 在项目根目录启动数据库：`wsl -e docker compose up -d --wait`
 - 在 `backend` 目录运行：`mvn test`，不会调用模型。
-- 用真实通义千问对照样本会产生费用，只在需要时运行：`mvn test "-Dtest=QwenSampleTest" "-Dqwen.samples=A-01,B-03"`，填 `all` 运行全部。
+- 用真实通义千问对照样本会产生费用，只在需要时运行：`mvn test "-Dtest=QwenSampleTest" "-Dqwen.samples=A-01,B-03"`，填 `all` 运行全部。拆分任职要求用 `"-Dtest=QwenRequirementTest" "-Dqwen.requirements=A-02"`，结果写入 `backend/target/requirements`。
 - 不涉及模型的 `@SpringBootTest` 要设置占位 Key，写法见 `SourceMapperTest`。
 - API Key 只放在 `backend/.env` 或环境变量中，不得写入代码、配置、日志和文档。

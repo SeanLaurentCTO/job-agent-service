@@ -146,6 +146,11 @@ class PlanExtractorTest {
         ExtractionResult result = run(hidden, PLAN);
         assertThat(result.jobs()).isEmpty();
         assertReview(result, "隐藏子表有内容");
+
+        // 隐藏的对照表不影响岗位，不单独要求人工确认
+        String lookup = """
+                {"sheets": [{"name": "南京公司", "role": "lookup"}, {"name": "填表说明", "role": "notes"}]}""";
+        assertThat(run(hidden, lookup).reviewReasons()).containsExactly("没有提取到任何岗位");
     }
 
     @ParameterizedTest
@@ -160,7 +165,8 @@ class PlanExtractorTest {
         "\"education\"               | \"salary\"                  | 字段无效：salary",
         "\"employer\": \"$SHEET_NAME\" | \"employer\": \"编造公司\" | constants 的值只能是",
         "\"row\": 9                  | \"row\": 6                  | skipRows 不是数据区内的非空行",
-        "年龄不超过35周岁            | 年龄不超过30周岁            | 原文在对应单元格中不存在"})
+        "年龄不超过35周岁            | 年龄不超过30周岁            | 原文在对应单元格中不存在",
+        "\"value\": 35               | \"value\": 30               | value 与原文不一致"})
     void rejectsInvalidPlans(String from, String to, String expectedError) throws IOException {
         assertThat(PLAN).contains(from);
         ExtractionResult result = run(true, PLAN.replace(from, to), "6");

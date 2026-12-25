@@ -35,6 +35,7 @@ import org.apache.poi.ss.util.CellReference;
  */
 public class PlanExtractor {
 
+    private static final Set<String> REVIEW_WHEN_HIDDEN = Set.of(ParsePlan.ROLE_JOBS, ParsePlan.ROLE_NOTES);
     private static final Pattern COLUMN = Pattern.compile("[A-Z]{1,3}");
     private static final Pattern CELL = Pattern.compile("([A-Z]{1,3})([1-9]\\d{0,6})");
     private static final Pattern SUMMARY = Pattern.compile("^(合计|总计|小计|备注|注:).*");
@@ -58,7 +59,8 @@ public class PlanExtractor {
         for (SheetPlan sheet : plan.sheets()) {
             var sheetRows = rows.get(sheet.name());
             if (infos.get(sheet.name()).hidden()) {
-                if (!sheetRows.isEmpty()) {
+                // 隐藏的对照表、报名表很常见，不影响岗位；隐藏的岗位和说明才需要确认
+                if (!sheetRows.isEmpty() && REVIEW_WHEN_HIDDEN.contains(sheet.role())) {
                     reviewReasons.add("隐藏子表有内容，未提取：" + sheet.name());
                 }
             } else if (ParsePlan.ROLE_JOBS.equals(sheet.role())) {
@@ -160,9 +162,11 @@ public class PlanExtractor {
     private List<String> validateConditions(SheetPlan sheet, SortedMap<Integer, Map<String, String>> rows) {
         List<String> errors = new ArrayList<>();
         for (GlobalCondition condition : sheet.globalConditions()) {
-            if (isBlank(condition.field()) || condition.value() == null
-                    || !evidenceExists(condition.evidence(), rows)) {
-                errors.add("通用条件不完整，或原文在对应单元格中不存在：" + condition);
+            if (!evidenceExists(condition.evidence(), rows)) {
+                errors.add("通用条件的原文在对应单元格中不存在：" + condition);
+            } else if (!ConditionChecker.valueMatches(condition.field(), String.valueOf(condition.value()),
+                    condition.evidence().text())) {
+                errors.add("通用条件的 field 无效，或 value 与原文不一致：" + condition);
             }
         }
         return errors;

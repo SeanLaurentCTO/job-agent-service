@@ -75,7 +75,7 @@ class SampleExtractionTest {
         }
     }
 
-    private ParsePlan toPlan(Expected expected, ExcelReader reader) {
+    static ParsePlan toPlan(Expected expected, ExcelReader reader) {
         List<SheetPlan> sheets = new ArrayList<>();
         for (ExpectedSheet sheet : expected.sheets()) {
             Integer dataStartRow = orEmpty(sheet.headerRows()).isEmpty() ? null
@@ -100,7 +100,7 @@ class SampleExtractionTest {
         return fields.entrySet().stream().collect(Collectors.toMap(Map.Entry::getKey, e -> e.getValue().strip()));
     }
 
-    private <T> List<T> orEmpty(List<T> list) {
+    private static <T> List<T> orEmpty(List<T> list) {
         return list == null ? List.of() : list;
     }
 
