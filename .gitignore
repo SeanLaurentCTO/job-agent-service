@@ -5,3 +5,5 @@ dist/
 .vscode/
 *.iml
 .env
+# 从官网下载的岗位表，版权属于发布单位，只在本地测试使用
+samples/

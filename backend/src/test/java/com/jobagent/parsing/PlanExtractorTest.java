@@ -102,13 +102,36 @@ class PlanExtractorTest {
     @Test
     void sendsSuspiciousResultsToReview() throws IOException {
         assertReview(run(true, PLAN, "99"), "合计为 99");
-        assertReview(run(true, PLAN.replace("{\"row\": 9, \"reason\": \"合计行\"}", ""), "6"), "疑似合计或备注行");
+        assertReview(run(true, PLAN.replace("{\"row\": 9, \"reason\": \"合计行\"}", ""), "6"), "疑似合计、备注或重复表头");
         assertReview(run(true, PLAN.replace("{\"row\": 9,", "{\"row\": 8, \"reason\": \"x\"}, {\"row\": 9,"), "6"),
                 "看起来是岗位");
         assertReview(run(true, PLAN.replace("\"B\": \"title\"", "\"F\": \"title\""), "6"), "岗位名称为空");
         assertReview(run(true, """
                 {"sheets": [{"name": "南京公司", "role": "form"}, {"name": "填表说明", "role": "notes"}]}""", "6"),
                 "没有提取到任何岗位");
+    }
+
+    @Test
+    void recognizesRepeatedHeaders() throws IOException {
+        File file = dir.resolve("sections.xlsx").toFile();
+        try (Workbook workbook = WorkbookFactory.create(true); var out = new FileOutputStream(file)) {
+            Sheet sheet = workbook.createSheet("岗位");
+            write(sheet, 1, "单位", "岗位名称");
+            write(sheet, 2, "甲公司", "会计");
+            write(sheet, 3, "单位", "岗位 名称");
+            write(sheet, 4, "乙公司", "出纳");
+            workbook.write(out);
+        }
+        String plan = """
+                {"sheets": [{"name": "岗位", "role": "jobs", "headerRows": [1], "dataStartRow": 2,
+                  "columns": {"B": "title"}, "skipRows": [{"row": 3, "reason": "重复表头"}]}]}""";
+
+        ExtractionResult skipped = run(file, plan);
+        assertThat(skipped.status()).isEqualTo(Status.PASSED);
+        assertThat(skipped.jobs()).extracting(JobRow::rowNo).containsExactly(2, 4);
+
+        // 没有写明跳过时，不能把表头当作岗位直接通过
+        assertReview(run(file, plan.replace("{\"row\": 3, \"reason\": \"重复表头\"}", "")), "重复表头");
     }
 
     @Test

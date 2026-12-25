@@ -187,6 +187,12 @@ public class PlanExtractor {
         List<String> columns = sheet.columns().keySet().stream()
                 .sorted((a, b) -> a.length() != b.length() ? a.length() - b.length() : a.compareTo(b)).toList();
 
+        // 有的表分成多段，每段重复一次表头
+        Set<String> headerTitles = sheet.headerRows().stream()
+                .flatMap(rowNo -> rows.getOrDefault(rowNo, Map.of()).entrySet().stream())
+                .filter(cell -> "title".equals(sheet.columns().get(cell.getKey())))
+                .map(cell -> FieldParser.clean(cell.getValue())).collect(Collectors.toSet());
+
         List<JobRow> extracted = new ArrayList<>();
         Map<Integer, Integer> totals = new TreeMap<>();
         Set<String> unmapped = new TreeSet<>();
@@ -202,11 +208,12 @@ public class PlanExtractor {
                 }
             }
             String firstCell = FieldParser.clean(raw.values().iterator().next());
-            boolean summary = SUMMARY.matcher(firstCell).matches()
-                    || SUMMARY.matcher(FieldParser.clean(fields.getOrDefault("title", ""))).matches();
+            String title = FieldParser.clean(fields.getOrDefault("title", ""));
+            boolean notJob = SUMMARY.matcher(firstCell).matches() || SUMMARY.matcher(title).matches()
+                    || headerTitles.contains(title);
 
             if (skipRows.contains(rowNo)) {
-                if (!summary && fields.containsKey("title")) {
+                if (!notJob && fields.containsKey("title")) {
                     reviewReasons.add(sheet.name() + " 第 " + rowNo + " 行被跳过，但看起来是岗位：" + fields.get("title"));
                 }
                 Integer total = FieldParser.headcount(fields.getOrDefault("headcount", ""));
@@ -219,7 +226,7 @@ public class PlanExtractor {
             raw.keySet().stream().filter(c -> !sheet.columns().containsKey(c)).forEach(unmapped::add);
             emptyCounts.replaceAll((field, count) -> fields.containsKey(field) ? count : count + 1);
             sheet.constants().keySet().forEach(field -> fields.put(field, sheet.name()));
-            JobRow job = toJob(sheet.name(), rowNo, fields, raw, summary);
+            JobRow job = toJob(sheet.name(), rowNo, fields, raw, notJob);
             job.issues().forEach(issue -> reviewReasons.add(sheet.name() + " 第 " + rowNo + " 行：" + issue));
             extracted.add(job);
         });
@@ -249,13 +256,13 @@ public class PlanExtractor {
     }
 
     private JobRow toJob(String sheetName, int rowNo, Map<String, String> fields, Map<String, String> raw,
-            boolean summary) {
+            boolean notJob) {
         List<String> issues = new ArrayList<>();
         if (!fields.containsKey("title")) {
             issues.add("岗位名称为空");
         }
-        if (summary) {
-            issues.add("疑似合计或备注行");
+        if (notJob) {
+            issues.add("疑似合计、备注或重复表头");
         }
 
         List<String> unrecognized = new ArrayList<>();
