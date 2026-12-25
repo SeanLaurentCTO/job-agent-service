@@ -61,9 +61,9 @@ public class PlanExtractor {
                 if (!sheetRows.isEmpty()) {
                     reviewReasons.add("隐藏子表有内容，未提取：" + sheet.name());
                 }
-            } else if (sheet.role().equals("jobs")) {
+            } else if (ParsePlan.ROLE_JOBS.equals(sheet.role())) {
                 extractSheet(sheet, sheetRows, reader.mergedRegions(sheet.name()), jobs, reports, reviewReasons);
-            } else if (sheet.role().equals("notes")) {
+            } else if (ParsePlan.ROLE_NOTES.equals(sheet.role())) {
                 conditions.addAll(sheet.globalConditions());
             }
         }
@@ -92,9 +92,9 @@ public class PlanExtractor {
                 continue;
             }
             List<String> sheetErrors = switch (sheet.role()) {
-                case "jobs" -> validateJobs(sheet, info, rows.get(sheet.name()));
-                case "notes" -> validateConditions(sheet, rows.get(sheet.name()));
-                case "ignore" -> isBlank(sheet.reason()) ? List.of("忽略子表必须写明 reason") : List.<String>of();
+                case ParsePlan.ROLE_JOBS -> validateJobs(sheet, info, rows.get(sheet.name()));
+                case ParsePlan.ROLE_NOTES -> validateConditions(sheet, rows.get(sheet.name()));
+                case ParsePlan.ROLE_IGNORE -> isBlank(sheet.reason()) ? List.of("忽略子表必须写明 reason") : List.<String>of();
                 default -> List.<String>of();
             };
             sheetErrors.forEach(e -> errors.add(sheet.name() + "：" + e));
@@ -129,7 +129,7 @@ public class PlanExtractor {
                 errors.add("字段无效：" + field);
             }
         }
-        if (!sheet.columns().containsValue("title")) {
+        if (!sheet.columns().containsValue(ParsePlan.FIELD_TITLE)) {
             errors.add("columns 中缺少 title");
         }
         sheet.constants().forEach((field, value) -> {
@@ -190,7 +190,7 @@ public class PlanExtractor {
         // 有的表分成多段，每段重复一次表头
         Set<String> headerTitles = sheet.headerRows().stream()
                 .flatMap(rowNo -> rows.getOrDefault(rowNo, Map.of()).entrySet().stream())
-                .filter(cell -> "title".equals(sheet.columns().get(cell.getKey())))
+                .filter(cell -> ParsePlan.FIELD_TITLE.equals(sheet.columns().get(cell.getKey())))
                 .map(cell -> FieldParser.clean(cell.getValue())).collect(Collectors.toSet());
 
         List<JobRow> extracted = new ArrayList<>();
@@ -208,15 +208,16 @@ public class PlanExtractor {
                 }
             }
             String firstCell = FieldParser.clean(raw.values().iterator().next());
-            String title = FieldParser.clean(fields.getOrDefault("title", ""));
+            String title = FieldParser.clean(fields.getOrDefault(ParsePlan.FIELD_TITLE, ""));
             boolean notJob = SUMMARY.matcher(firstCell).matches() || SUMMARY.matcher(title).matches()
                     || headerTitles.contains(title);
 
             if (skipRows.contains(rowNo)) {
-                if (!notJob && fields.containsKey("title")) {
-                    reviewReasons.add(sheet.name() + " 第 " + rowNo + " 行被跳过，但看起来是岗位：" + fields.get("title"));
+                if (!notJob && fields.containsKey(ParsePlan.FIELD_TITLE)) {
+                    reviewReasons.add(sheet.name() + " 第 " + rowNo + " 行被跳过，但看起来是岗位："
+                            + fields.get(ParsePlan.FIELD_TITLE));
                 }
-                Integer total = FieldParser.headcount(fields.getOrDefault("headcount", ""));
+                Integer total = FieldParser.headcount(fields.getOrDefault(ParsePlan.FIELD_HEADCOUNT, ""));
                 if (total != null && TOTAL.matcher(firstCell).matches()) {
                     totals.put(rowNo, total);
                 }
@@ -258,7 +259,7 @@ public class PlanExtractor {
     private JobRow toJob(String sheetName, int rowNo, Map<String, String> fields, Map<String, String> raw,
             boolean notJob) {
         List<String> issues = new ArrayList<>();
-        if (!fields.containsKey("title")) {
+        if (!fields.containsKey(ParsePlan.FIELD_TITLE)) {
             issues.add("岗位名称为空");
         }
         if (notJob) {
@@ -266,9 +267,9 @@ public class PlanExtractor {
         }
 
         List<String> unrecognized = new ArrayList<>();
-        Integer headcount = convert(fields, "headcount", FieldParser::headcount, unrecognized);
-        String education = convert(fields, "education", FieldParser::minEducation, unrecognized);
-        LocalDate deadline = convert(fields, "deadline", FieldParser::date, unrecognized);
+        Integer headcount = convert(fields, ParsePlan.FIELD_HEADCOUNT, FieldParser::headcount, unrecognized);
+        String education = convert(fields, ParsePlan.FIELD_EDUCATION, FieldParser::minEducation, unrecognized);
+        LocalDate deadline = convert(fields, ParsePlan.FIELD_DEADLINE, FieldParser::date, unrecognized);
         return new JobRow(sheetName, rowNo, fields, headcount, education, deadline, raw, unrecognized, issues);
     }
 
@@ -285,7 +286,7 @@ public class PlanExtractor {
     private void checkTotals(String sheetName, List<JobRow> jobs, Map<Integer, Integer> totals,
             List<String> reviewReasons) {
         // 有“若干”等无法识别的人数时，合计没有可比性
-        if (jobs.stream().anyMatch(job -> job.unrecognized().contains("headcount"))) {
+        if (jobs.stream().anyMatch(job -> job.unrecognized().contains(ParsePlan.FIELD_HEADCOUNT))) {
             return;
         }
         int sum = jobs.stream().filter(job -> job.headcount() != null).mapToInt(JobRow::headcount).sum();

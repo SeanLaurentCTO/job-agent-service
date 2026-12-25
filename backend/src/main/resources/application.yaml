@@ -1,6 +1,9 @@
 spring:
   application:
     name: job-agent-service
+  config:
+    # 本地开发从 backend/.env 读取密钥，该文件不进 Git
+    import: "optional:file:.env[.properties]"
   threads:
     virtual:
       enabled: true
@@ -8,3 +11,17 @@ spring:
     url: ${DB_URL:jdbc:postgresql://localhost:5432/job_agent}
     username: ${DB_USERNAME:job_agent}
     password: ${DB_PASSWORD:job_agent}
+  ai:
+    dashscope:
+      api-key: ${DASHSCOPE_API_KEY:}
+      # 单位为秒；默认 60 秒，子表较多时模型来不及写完方案
+      read-timeout: 300
+      chat:
+        # 固定快照版本，避免模型升级后结果变化
+        model: qwen3.7-plus-2026-05-26
+        temperature: 0
+        enable-thinking: false
+    tools:
+      limits:
+        max-calls-per-tool-default: 15
+        max-total-tool-calls: 30

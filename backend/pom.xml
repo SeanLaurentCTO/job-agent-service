@@ -19,6 +19,8 @@
         <java.version>21</java.version>
         <mybatis-plus.version>3.5.19</mybatis-plus.version>
         <poi.version>5.5.1</poi.version>
+        <spring-ai.version>2.1.0</spring-ai.version>
+        <spring-ai-alibaba.version>2.1.0.1</spring-ai-alibaba.version>
     </properties>
 
     <!-- 用 id "central" 覆盖默认中央仓库，走阿里云镜像 -->
@@ -34,6 +36,18 @@
             <url>https://maven.aliyun.com/repository/public</url>
         </pluginRepository>
     </pluginRepositories>
+
+    <dependencyManagement>
+        <dependencies>
+            <dependency>
+                <groupId>org.springframework.ai</groupId>
+                <artifactId>spring-ai-bom</artifactId>
+                <version>${spring-ai.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+        </dependencies>
+    </dependencyManagement>
 
     <dependencies>
         <dependency>
@@ -52,6 +66,11 @@
             <groupId>com.baomidou</groupId>
             <artifactId>mybatis-plus-spring-boot4-starter</artifactId>
             <version>${mybatis-plus.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>com.alibaba.cloud.ai</groupId>
+            <artifactId>spring-ai-alibaba-starter-dashscope</artifactId>
+            <version>${spring-ai-alibaba.version}</version>
         </dependency>
         <dependency>
             <groupId>org.apache.poi</groupId>

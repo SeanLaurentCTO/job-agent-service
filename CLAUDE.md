@@ -58,4 +58,7 @@ com.jobagent.<模块>/
 
 - WSL 没有活动会话时会自动关机，数据库随之停止。测试期间要保持一个 WSL 会话，例如另开终端运行 `wsl`。
 - 在项目根目录启动数据库：`wsl -e docker compose up -d --wait`
-- 在 `backend` 目录运行：`mvn test`
+- 在 `backend` 目录运行：`mvn test`，不会调用模型。
+- 用真实通义千问对照样本会产生费用，只在需要时运行：`mvn test "-Dtest=QwenSampleTest" "-Dqwen.samples=A-01,B-03"`，填 `all` 运行全部。
+- 不涉及模型的 `@SpringBootTest` 要设置占位 Key，写法见 `SourceMapperTest`。
+- API Key 只放在 `backend/.env` 或环境变量中，不得写入代码、配置、日志和文档。

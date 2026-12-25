@@ -12,13 +12,41 @@ import java.util.Set;
  */
 public record ParsePlan(List<SheetPlan> sheets) {
 
+    /** 子表分类：岗位数据 */
+    public static final String ROLE_JOBS = "jobs";
+
+    /** 子表分类：填表说明、通用条件 */
+    public static final String ROLE_NOTES = "notes";
+
+    /** 子表分类：代码表、下拉选项等对照数据 */
+    public static final String ROLE_LOOKUP = "lookup";
+
+    /** 子表分类：报名表模板 */
+    public static final String ROLE_FORM = "form";
+
+    /** 子表分类：空表或无关内容 */
+    public static final String ROLE_IGNORE = "ignore";
+
     /** 允许的子表分类 */
-    public static final Set<String> ROLES = Set.of("jobs", "notes", "lookup", "form", "ignore");
+    public static final Set<String> ROLES = Set.of(ROLE_JOBS, ROLE_NOTES, ROLE_LOOKUP, ROLE_FORM, ROLE_IGNORE);
+
+    /** 标准字段：岗位名称 */
+    public static final String FIELD_TITLE = "title";
+
+    /** 标准字段：招聘人数 */
+    public static final String FIELD_HEADCOUNT = "headcount";
+
+    /** 标准字段：学历要求 */
+    public static final String FIELD_EDUCATION = "education";
+
+    /** 标准字段：截止时间 */
+    public static final String FIELD_DEADLINE = "deadline";
 
     /** 允许的标准字段 */
     public static final Set<String> FIELDS = Set.of(
-            "employer", "title", "locations", "headcount", "education", "majors", "experience",
-            "maxAge", "graduateYears", "deadline", "applyMethod", "otherRequirements");
+            FIELD_TITLE, FIELD_HEADCOUNT, FIELD_EDUCATION, FIELD_DEADLINE,
+            "employer", "locations", "majors", "experience",
+            "maxAge", "graduateYears", "applyMethod", "otherRequirements");
 
     /** constants 唯一允许的值：引用子表名。不接受写死的文字，防止编造。 */
     public static final String SHEET_NAME = "$SHEET_NAME";

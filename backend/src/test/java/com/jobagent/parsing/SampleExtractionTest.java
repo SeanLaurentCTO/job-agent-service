@@ -32,7 +32,7 @@ import tools.jackson.databind.json.JsonMapper;
  */
 class SampleExtractionTest {
 
-    private static final File SAMPLES = new File("../samples");
+    static final File SAMPLES = new File("../samples");
 
     @TestFactory
     Stream<DynamicTest> extractsAnnotatedRows() {
@@ -43,8 +43,7 @@ class SampleExtractionTest {
 
     private void verify(File file) throws IOException {
         Expected expected = JsonMapper.shared().readValue(file, Expected.class);
-        File workbook = new File(SAMPLES, expected.file().charAt(0) + "/" + expected.file());
-        try (ExcelReader reader = new ExcelReader(workbook)) {
+        try (ExcelReader reader = new ExcelReader(workbook(expected))) {
             ExtractionResult result = new PlanExtractor().extract(reader, toPlan(expected, reader));
             assertThat(result.errors()).isEmpty();
             System.out.printf("[样本] %s %s 岗位 %d %s%n",
@@ -92,7 +91,12 @@ class SampleExtractionTest {
         return new ParsePlan(sheets);
     }
 
-    private Map<String, String> strip(Map<String, String> fields) {
+    /** 样本按编号首字母分目录存放。 */
+    static File workbook(Expected expected) {
+        return new File(SAMPLES, expected.file().charAt(0) + "/" + expected.file());
+    }
+
+    static Map<String, String> strip(Map<String, String> fields) {
         return fields.entrySet().stream().collect(Collectors.toMap(Map.Entry::getKey, e -> e.getValue().strip()));
     }
 
@@ -100,14 +104,14 @@ class SampleExtractionTest {
         return list == null ? List.of() : list;
     }
 
-    private record Expected(String file, List<ExpectedSheet> sheets) {
+    record Expected(String file, List<ExpectedSheet> sheets) {
     }
 
-    private record ExpectedSheet(String name, boolean hidden, String role, List<Integer> headerRows,
+    record ExpectedSheet(String name, boolean hidden, String role, List<Integer> headerRows,
             List<Integer> jobRows, List<SkipRow> skippedRows, Map<String, String> columns,
             List<SampleRow> sampleRows) {
     }
 
-    private record SampleRow(int row, Map<String, String> fields) {
+    record SampleRow(int row, Map<String, String> fields) {
     }
 }

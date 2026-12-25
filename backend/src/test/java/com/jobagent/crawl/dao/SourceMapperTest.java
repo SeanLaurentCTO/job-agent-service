@@ -16,7 +16,8 @@ import org.springframework.transaction.annotation.Transactional;
  * @author Sean
  * @date 2026/12/23
  */
-@SpringBootTest
+// 本测试不调用模型，填占位值后没有 Key 也能运行
+@SpringBootTest(properties = "spring.ai.dashscope.api-key=not-used")
 @Transactional
 class SourceMapperTest {
 
