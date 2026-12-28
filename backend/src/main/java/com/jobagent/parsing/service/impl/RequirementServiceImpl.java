@@ -40,8 +40,8 @@ public class RequirementServiceImpl implements RequirementService {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(RequirementServiceImpl.class);
 
-    /** 每次调用处理的文字条数 */
-    private static final int BATCH_SIZE = 8;
+    /** 每次调用最多处理的文字条数 */
+    private static final int MAX_BATCH_SIZE = 8;
 
     /** 同时进行的调用数，避免触发模型限流 */
     private static final int CONCURRENCY = 4;
@@ -64,7 +64,9 @@ public class RequirementServiceImpl implements RequirementService {
 
         Usage usage = new Usage(new AtomicInteger(), new AtomicInteger());
         Map<String, Checked> results = askAll(distinct, Map.of(), usage);
-        List<String> failed = distinct.stream().filter(text -> !results.get(text).problems().isEmpty()).toList();
+        // 调用失败的批次不在结果中，也不再重试：模型客户端已经重试过
+        List<String> failed = distinct.stream()
+                .filter(text -> results.containsKey(text) && !results.get(text).problems().isEmpty()).toList();
         askAll(failed, results, usage).forEach((text, retried) -> {
             // 重试后问题没有减少，就保留第一次的结果
             if (retried.problems().size() < results.get(text).problems().size()) {
@@ -73,23 +75,31 @@ public class RequirementServiceImpl implements RequirementService {
         });
 
         List<JobRequirements> split = texts.entrySet().stream().map(entry -> {
-            Checked checked = results.getOrDefault(entry.getValue(), Checked.EMPTY);
-            return new JobRequirements(entry.getKey(), checked.conditions(), checked.problems());
+            Checked checked = entry.getValue().isEmpty() ? Checked.EMPTY
+                    : results.getOrDefault(entry.getValue(), Checked.CALL_FAILED);
+            return RequirementTexts.toRequirements(entry.getKey(), checked);
         }).toList();
         return new RequirementOutcome(split, usage.prompt().get(), usage.completion().get());
     }
 
+    /** 并发处理全部文字；调用失败的批次不出现在返回值中。 */
     private Map<String, Checked> askAll(List<String> texts, Map<String, Checked> previous, Usage usage) {
         Map<String, Checked> results = new LinkedHashMap<>();
         try (ExecutorService executor = Executors.newFixedThreadPool(CONCURRENCY)) {
             List<CompletableFuture<Map<String, Checked>>> futures = new ArrayList<>();
-            for (int i = 0; i < texts.size(); i += BATCH_SIZE) {
-                List<String> batch = texts.subList(i, Math.min(i + BATCH_SIZE, texts.size()));
+            // 文字较少时也分给全部并发调用，否则小文件要等一次很长的回复
+            int batchSize = Math.clamp(Math.ceilDiv(texts.size(), CONCURRENCY), 1, MAX_BATCH_SIZE);
+            for (int i = 0; i < texts.size(); i += batchSize) {
+                List<String> batch = texts.subList(i, Math.min(i + batchSize, texts.size()));
                 futures.add(CompletableFuture.supplyAsync(() -> ask(batch, previous, usage), executor));
             }
-            futures.forEach(future -> results.putAll(future.join()));
-        } catch (CompletionException e) {
-            throw e.getCause() instanceof RuntimeException cause ? cause : e;
+            for (CompletableFuture<Map<String, Checked>> future : futures) {
+                try {
+                    results.putAll(future.join());
+                } catch (CompletionException e) {
+                    LOGGER.warn("一批任职要求拆分失败，其余批次不受影响", e);
+                }
+            }
         }
         return results;
     }

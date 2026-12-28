@@ -2,8 +2,10 @@ package com.jobagent.parsing;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.jobagent.parsing.model.Condition;
 import com.jobagent.parsing.model.ExtractionResult;
 import com.jobagent.parsing.model.ExtractionResult.JobRow;
+import com.jobagent.parsing.model.ExtractionResult.ReviewReason;
 import com.jobagent.parsing.model.ExtractionResult.SheetReport;
 import com.jobagent.parsing.model.ExtractionResult.Status;
 import com.jobagent.parsing.model.ParsePlan;
@@ -57,7 +59,8 @@ class PlanExtractorTest {
         assertThat(result.reviewReasons()).isEmpty();
         assertThat(result.status()).isEqualTo(Status.PASSED);
         assertThat(result.jobs()).extracting(JobRow::rowNo).containsExactly(4, 5, 7, 8);
-        assertThat(result.globalConditions()).hasSize(1);
+        assertThat(result.globalConditions())
+                .containsExactly(new Condition(Condition.MAX_AGE, "35", true, false, "年龄不超过35周岁"));
 
         JobRow first = result.jobs().get(0);
         assertThat(first.fields()).containsEntry("employer", "南京公司").containsEntry("title", "Java 开发");
@@ -150,7 +153,8 @@ class PlanExtractorTest {
         // 隐藏的对照表不影响岗位，不单独要求人工确认
         String lookup = """
                 {"sheets": [{"name": "南京公司", "role": "lookup"}, {"name": "填表说明", "role": "notes"}]}""";
-        assertThat(run(hidden, lookup).reviewReasons()).containsExactly("没有提取到任何岗位");
+        assertThat(run(hidden, lookup).reviewReasons()).extracting(ReviewReason::message)
+                .containsExactly("没有提取到任何岗位");
     }
 
     @ParameterizedTest
@@ -177,7 +181,7 @@ class PlanExtractorTest {
 
     private void assertReview(ExtractionResult result, String reason) {
         assertThat(result.status()).isEqualTo(Status.NEEDS_REVIEW);
-        assertThat(result.reviewReasons()).anyMatch(r -> r.contains(reason));
+        assertThat(result.reviewReasons()).anyMatch(r -> r.message().contains(reason));
     }
 
     private ExtractionResult run(boolean xlsx, String plan, String total) throws IOException {

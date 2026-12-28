@@ -46,6 +46,7 @@ public class ParseServiceImpl implements ParseService {
         try (ExcelReader reader = new ExcelReader(file)) {
             SheetTools tools = new SheetTools(reader);
             ChatResponseMetadata metadata = null;
+            boolean interrupted = false;
             try {
                 // 直接传消息对象，避免提示词被当作模板处理
                 metadata = chatClient.prompt()
@@ -55,21 +56,28 @@ public class ParseServiceImpl implements ParseService {
             } catch (ToolCallLimitExceededException e) {
                 // 已有的提取结果仍然可用
                 LOGGER.warn("工具调用超过上限，file={}", file.getName(), e);
+            } catch (RuntimeException e) {
+                if (tools.result() == null || tools.result().jobs().isEmpty()) {
+                    throw e;
+                }
+                // 方案通过后只差收尾回复，结果不受影响
+                interrupted = tools.result().status() != Status.PASSED;
+                LOGGER.warn("模型中途出错，保留已提取的岗位，file={}", file.getName(), e);
             }
-            return toOutcome(tools, metadata);
+            return toOutcome(tools, interrupted, metadata);
         }
     }
 
-    private ParseOutcome toOutcome(SheetTools tools, ChatResponseMetadata metadata) {
+    private ParseOutcome toOutcome(SheetTools tools, boolean interrupted, ChatResponseMetadata metadata) {
         ExtractionResult result = tools.result();
         if (result == null) {
             result = new ExtractionResult(Status.REJECTED, List.of("AI 没有提交有效的解析方案"),
                     List.of(), List.of(), List.of(), List.of());
         }
         if (metadata == null) {
-            return new ParseOutcome(result, tools.attempts(), null, null, null);
+            return new ParseOutcome(result, tools.attempts(), interrupted, null, null, null);
         }
-        return new ParseOutcome(result, tools.attempts(), metadata.getModel(),
+        return new ParseOutcome(result, tools.attempts(), interrupted, metadata.getModel(),
                 metadata.getUsage().getPromptTokens(), metadata.getUsage().getCompletionTokens());
     }
 }

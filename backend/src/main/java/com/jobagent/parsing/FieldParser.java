@@ -17,6 +17,7 @@ import java.util.regex.Pattern;
 final class FieldParser {
 
     private static final Pattern HEADCOUNT = Pattern.compile("(\\d{1,6})[人名个]?");
+    private static final Pattern PREFERRED = Pattern.compile("优先|优选|加分|为佳|者佳");
     private static final Pattern DATE = Pattern.compile("(\\d{4})[-/.年](\\d{1,2})[-/.月](\\d{1,2})日?");
 
     private FieldParser() {
@@ -40,10 +41,11 @@ final class FieldParser {
         }
     }
 
-    /** 只在原文恰好提到一个学历层次时识别；“本科，硕士优先”之类留给后续步骤判断。 */
+    /** 只在原文恰好提到一个学历层次时识别；“硕士优先”不是最低学历，与“本科，硕士优先”一样留给后续步骤判断。 */
     static String minEducation(String text) {
         String s = clean(text).replace("博士研究生", "博士").replace("硕士研究生", "硕士");
-        if (s.contains("以下") || s.contains("中专") || s.contains("高中")) {
+        if (s.contains("以下") || s.contains("中专") || s.contains("高中")
+                || PREFERRED.matcher(s).find()) {
             return null;
         }
         List<String> levels = new ArrayList<>();

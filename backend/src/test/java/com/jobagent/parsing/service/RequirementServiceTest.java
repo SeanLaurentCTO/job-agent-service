@@ -1,7 +1,6 @@
 package com.jobagent.parsing.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.jobagent.parsing.model.Condition;
 import com.jobagent.parsing.model.ExtractionResult.JobRow;
@@ -46,7 +45,11 @@ class RequirementServiceTest {
         assertThat(requests).hasSize(1);
         assertThat(requests.get(0)).contains("35周岁以下").doesNotContain("id=\"2\"");
         assertThat(outcome.jobs()).extracting(job -> job.job().rowNo()).containsExactly(2, 3, 4);
-        assertThat(outcome.jobs()).extracting(job -> job.conditions().size()).containsExactly(1, 1, 0);
+        assertThat(outcome.jobs()).extracting(job -> job.conditions().size()).containsExactly(1, 1, 1);
+        // 学历列已识别，不经过 AI，也要带原文返回
+        assertThat(outcome.jobs().get(2).conditions())
+                .containsExactly(new Condition(Condition.EDUCATION, "BACHELOR", true, false, "本科"));
+        assertThat(outcome.jobs().get(2).sourceText()).contains("本科");
         assertThat(outcome.jobs()).allSatisfy(job -> assertThat(job.problems()).isEmpty());
         assertThat(outcome.promptTokens()).isEqualTo(10);
     }
@@ -91,17 +94,36 @@ class RequirementServiceTest {
 
     @Test
     void splitsIntoBatches() {
-        JobRow[] jobs = IntStream.rangeClosed(1, 20).mapToObj(i -> job(i, "要求" + i, null)).toArray(JobRow[]::new);
-        split(request -> GOOD, jobs);
-
-        assertThat(requests.stream().filter(request -> !request.contains("上次的问题"))).hasSize(3);
+        assertThat(countBatches(2)).isEqualTo(2);
+        // 少量文字分给 4 个并发调用，每批 2 条
+        assertThat(countBatches(5)).isEqualTo(3);
+        // 每批最多 8 条
+        assertThat(countBatches(40)).isEqualTo(5);
     }
 
     @Test
-    void propagatesModelFailures() {
-        assertThatThrownBy(() -> split(request -> {
-            throw new IllegalStateException("模型不可用");
-        }, job(2, "35周岁以下", null))).isInstanceOf(IllegalStateException.class).hasMessage("模型不可用");
+    void failedBatchDoesNotAffectOthers() {
+        JobRow[] jobs = IntStream.rangeClosed(1, 9).mapToObj(i -> job(i, "要求" + i, null)).toArray(JobRow[]::new);
+        RequirementOutcome outcome = split(request -> {
+            if (request.contains("要求1\n")) {
+                throw new IllegalStateException("模型不可用");
+            }
+            return "{\"items\": [{\"id\": 1, \"conditions\": []}, {\"id\": 2, \"conditions\": []}, "
+                    + "{\"id\": 3, \"conditions\": []}]}";
+        }, jobs);
+
+        // 每批 3 条：第一批失败且不重试，其余正常
+        assertThat(requests).hasSize(3);
+        assertThat(outcome.jobs()).hasSize(9);
+        assertThat(outcome.jobs().subList(0, 3)).allSatisfy(job -> assertThat(job.problems()).isNotEmpty());
+        assertThat(outcome.jobs().subList(3, 9)).allSatisfy(job -> assertThat(job.problems()).isEmpty());
+    }
+
+    private long countBatches(int texts) {
+        requests.clear();
+        split(request -> GOOD, IntStream.rangeClosed(1, texts).mapToObj(i -> job(i, "要求" + i, null))
+                .toArray(JobRow[]::new));
+        return requests.stream().filter(request -> !request.contains("上次的问题")).count();
     }
 
     private RequirementOutcome split(Function<String, String> reply, JobRow... jobs) {

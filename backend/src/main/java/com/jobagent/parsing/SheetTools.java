@@ -5,6 +5,7 @@ import com.jobagent.parsing.ExcelReader.RowData;
 import com.jobagent.parsing.ExcelReader.SheetInfo;
 import com.jobagent.parsing.model.ExtractionResult;
 import com.jobagent.parsing.model.ExtractionResult.JobRow;
+import com.jobagent.parsing.model.ExtractionResult.ReviewReason;
 import com.jobagent.parsing.model.ExtractionResult.SheetReport;
 import com.jobagent.parsing.model.ExtractionResult.Status;
 import com.jobagent.parsing.model.ParsePlan;
@@ -103,7 +104,8 @@ public class SheetTools {
         }
         return new PlanReport(current.status(), MAX_ATTEMPTS - attempts,
                 current.errors().stream().limit(MAX_MESSAGES).toList(),
-                current.reviewReasons().stream().limit(MAX_MESSAGES).toList(), current.sheets(), firstJobs);
+                current.reviewReasons().stream().map(ReviewReason::message).limit(MAX_MESSAGES).toList(),
+                current.sheets(), firstJobs);
     }
 
     private Map<String, String> truncate(Map<String, String> cells) {

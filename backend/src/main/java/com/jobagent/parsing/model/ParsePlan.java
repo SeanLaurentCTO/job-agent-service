@@ -42,10 +42,16 @@ public record ParsePlan(List<SheetPlan> sheets) {
     /** 标准字段：截止时间 */
     public static final String FIELD_DEADLINE = "deadline";
 
+    /** 标准字段：用人单位 */
+    public static final String FIELD_EMPLOYER = "employer";
+
+    /** 标准字段：工作地点 */
+    public static final String FIELD_LOCATIONS = "locations";
+
     /** 允许的标准字段 */
     public static final Set<String> FIELDS = Set.of(
             FIELD_TITLE, FIELD_HEADCOUNT, FIELD_EDUCATION, FIELD_DEADLINE,
-            "employer", "locations", "majors", "experience",
+            FIELD_EMPLOYER, FIELD_LOCATIONS, "majors", "experience",
             "maxAge", "graduateYears", "applyMethod", "otherRequirements");
 
     /** constants 唯一允许的值：引用子表名。不接受写死的文字，防止编造。 */

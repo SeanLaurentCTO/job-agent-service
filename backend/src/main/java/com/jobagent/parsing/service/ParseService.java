@@ -14,7 +14,7 @@ public interface ParseService {
 
     /**
      * 由 AI 分析表格结构并提取岗位。耗时较长，不得在数据库事务中调用。
-     * 模型服务出错时抛出运行时异常，由调用方决定是否重试。
+     * 模型服务出错时，已提取到岗位就返回这些岗位，否则抛出运行时异常。
      *
      * @param file .xls 或 .xlsx 文件
      * @return 提取结果和 token 用量

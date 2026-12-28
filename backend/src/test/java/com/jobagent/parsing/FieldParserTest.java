@@ -25,7 +25,8 @@ class FieldParserTest {
     @ParameterizedTest
     @CsvSource({
         "大专及以上,ASSOCIATE", "大学本科及以上,BACHELOR", "硕士研究生及以上,MASTER", "研究生,MASTER",
-        "博士研究生,DOCTOR", "不限,", "本科及以上（硕士优先）,", "硕士及以下,"})
+        "博士研究生,DOCTOR", "不限,", "本科及以上（硕士优先）,", "硕士及以下,", "硕士优先,",
+        "硕士研究生者佳,"})
     void parsesEducationOnlyWhenUnambiguous(String text, String expected) {
         assertThat(FieldParser.minEducation(text)).isEqualTo(expected);
     }

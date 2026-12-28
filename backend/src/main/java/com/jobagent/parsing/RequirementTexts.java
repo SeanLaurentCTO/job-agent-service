@@ -4,6 +4,7 @@ import com.jobagent.parsing.RequirementReply.Item;
 import com.jobagent.parsing.RequirementReply.RawCondition;
 import com.jobagent.parsing.model.Condition;
 import com.jobagent.parsing.model.ExtractionResult.JobRow;
+import com.jobagent.parsing.model.JobRequirements;
 import com.jobagent.parsing.model.ParsePlan;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -34,14 +35,29 @@ public final class RequirementTexts {
     private RequirementTexts() {
     }
 
-    /** 拼接一个岗位的要求文字；没有需要拆分的内容时返回空字符串。 */
+    /** 拼接一个岗位需要拆分的要求文字；没有时返回空字符串。 */
     public static String of(JobRow job) {
+        // 学历列已经识别出标准值时不再交给 AI
+        return join(job, job.minEducation() != null);
+    }
+
+    /** 合并表格中已识别的学历和 AI 拆出的条件。 */
+    public static JobRequirements toRequirements(JobRow job, Checked checked) {
+        String sourceText = join(job, false);
+        List<Condition> conditions = new ArrayList<>();
+        if (job.minEducation() != null) {
+            conditions.add(ConditionChecker.check(Condition.EDUCATION, job.minEducation(), true,
+                    job.fields().get(ParsePlan.FIELD_EDUCATION), sourceText));
+        }
+        conditions.addAll(checked.conditions());
+        return new JobRequirements(job, sourceText, List.copyOf(conditions), checked.problems());
+    }
+
+    private static String join(JobRow job, boolean skipEducation) {
         StringBuilder text = new StringBuilder();
         LABELS.forEach((field, label) -> {
             String value = job.fields().get(field);
-            // 学历列已经识别出标准值时不再交给 AI
-            boolean recognized = ParsePlan.FIELD_EDUCATION.equals(field) && job.minEducation() != null;
-            if (value != null && !recognized) {
+            if (value != null && !(skipEducation && ParsePlan.FIELD_EDUCATION.equals(field))) {
                 text.append(label).append('：').append(value).append('\n');
             }
         });
@@ -99,5 +115,8 @@ public final class RequirementTexts {
 
         /** 没有需要拆分的内容 */
         public static final Checked EMPTY = new Checked(List.of(), List.of());
+
+        /** 调用模型失败，没有得到任何条件 */
+        public static final Checked CALL_FAILED = new Checked(List.of(), List.of("调用模型失败"));
     }
 }

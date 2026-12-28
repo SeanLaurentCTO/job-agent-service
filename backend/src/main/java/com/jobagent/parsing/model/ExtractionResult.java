@@ -1,6 +1,5 @@
 package com.jobagent.parsing.model;
 
-import com.jobagent.parsing.model.ParsePlan.GlobalCondition;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
@@ -10,16 +9,26 @@ import java.util.Map;
  *
  * @param errors        方案本身的错误，需要修改方案；非空时不提取任何岗位
  * @param reviewReasons 需要人工确认的问题
+ * @param globalConditions 适用于全部岗位的条件，已核对原文
  * @author Sean
  * @date 2026/12/23
  */
 public record ExtractionResult(
         Status status,
         List<String> errors,
-        List<String> reviewReasons,
+        List<ReviewReason> reviewReasons,
         List<SheetReport> sheets,
         List<JobRow> jobs,
-        List<GlobalCondition> globalConditions) {
+        List<Condition> globalConditions) {
+
+    /**
+     * 一个需要人工确认的问题。
+     *
+     * @param message 中文说明，返回给 AI 用于修改方案
+     * @param notice  英文说明，展示给用户
+     */
+    public record ReviewReason(String message, String notice) {
+    }
 
     /** 校验结论。 */
     public enum Status {

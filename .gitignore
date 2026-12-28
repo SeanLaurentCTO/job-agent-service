@@ -7,3 +7,10 @@ dist/
 .env
 # 从官网下载的岗位表，版权属于发布单位，只在本地测试使用
 samples/
+
+# 本地使用的 Agent 角色文件和内部计划
+.claude/
+agents/
+progress-books/参赛计划.md
+progress-books/后端计划.md
+progress-books/测试报告.md

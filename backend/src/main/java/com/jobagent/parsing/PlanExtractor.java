@@ -1,8 +1,10 @@
 package com.jobagent.parsing;
 
 import com.jobagent.parsing.ExcelReader.SheetInfo;
+import com.jobagent.parsing.model.Condition;
 import com.jobagent.parsing.model.ExtractionResult;
 import com.jobagent.parsing.model.ExtractionResult.JobRow;
+import com.jobagent.parsing.model.ExtractionResult.ReviewReason;
 import com.jobagent.parsing.model.ExtractionResult.SheetReport;
 import com.jobagent.parsing.model.ExtractionResult.Status;
 import com.jobagent.parsing.model.ParsePlan;
@@ -39,6 +41,13 @@ public class PlanExtractor {
     private static final Pattern COLUMN = Pattern.compile("[A-Z]{1,3}");
     private static final Pattern CELL = Pattern.compile("([A-Z]{1,3})([1-9]\\d{0,6})");
     private static final Pattern SUMMARY = Pattern.compile("^(合计|总计|小计|备注|注:).*");
+    private static final String ISSUE_NO_TITLE = "岗位名称为空";
+    private static final String ISSUE_NOT_JOB = "疑似合计、备注或重复表头";
+
+    /** 岗位行异常对应的英文说明 */
+    private static final Map<String, String> ISSUE_NOTICES = Map.of(
+            ISSUE_NO_TITLE, "has no job title.",
+            ISSUE_NOT_JOB, "may be a total, a note or a repeated header rather than a job.");
     private static final Pattern TOTAL = Pattern.compile("^(合计|总计).*");
 
     public ExtractionResult extract(ExcelReader reader, ParsePlan plan) {
@@ -52,25 +61,26 @@ public class PlanExtractor {
             return new ExtractionResult(Status.REJECTED, errors, List.of(), List.of(), List.of(), List.of());
         }
 
-        List<String> reviewReasons = new ArrayList<>();
+        List<ReviewReason> reviewReasons = new ArrayList<>();
         List<SheetReport> reports = new ArrayList<>();
         List<JobRow> jobs = new ArrayList<>();
-        List<GlobalCondition> conditions = new ArrayList<>();
+        List<Condition> conditions = new ArrayList<>();
         for (SheetPlan sheet : plan.sheets()) {
             var sheetRows = rows.get(sheet.name());
             if (infos.get(sheet.name()).hidden()) {
                 // 隐藏的对照表、报名表很常见，不影响岗位；隐藏的岗位和说明才需要确认
                 if (!sheetRows.isEmpty() && REVIEW_WHEN_HIDDEN.contains(sheet.role())) {
-                    reviewReasons.add("隐藏子表有内容，未提取：" + sheet.name());
+                    reviewReasons.add(new ReviewReason("隐藏子表有内容，未提取：" + sheet.name(),
+                            "The hidden sheet \"" + sheet.name() + "\" was not included."));
                 }
             } else if (ParsePlan.ROLE_JOBS.equals(sheet.role())) {
                 extractSheet(sheet, sheetRows, reader.mergedRegions(sheet.name()), jobs, reports, reviewReasons);
             } else if (ParsePlan.ROLE_NOTES.equals(sheet.role())) {
-                conditions.addAll(sheet.globalConditions());
+                sheet.globalConditions().forEach(c -> conditions.add(checkCondition(c, sheetRows)));
             }
         }
         if (jobs.isEmpty()) {
-            reviewReasons.add("没有提取到任何岗位");
+            reviewReasons.add(new ReviewReason("没有提取到任何岗位", "No jobs were found in this file."));
         }
         Status status = reviewReasons.isEmpty() ? Status.PASSED : Status.NEEDS_REVIEW;
         return new ExtractionResult(status, List.of(), reviewReasons, reports, jobs, conditions);
@@ -164,12 +174,19 @@ public class PlanExtractor {
         for (GlobalCondition condition : sheet.globalConditions()) {
             if (!evidenceExists(condition.evidence(), rows)) {
                 errors.add("通用条件的原文在对应单元格中不存在：" + condition);
-            } else if (!ConditionChecker.valueMatches(condition.field(), String.valueOf(condition.value()),
-                    condition.evidence().text())) {
+            } else if (checkCondition(condition, rows) == null) {
                 errors.add("通用条件的 field 无效，或 value 与原文不一致：" + condition);
             }
         }
         return errors;
+    }
+
+    /** 用整个单元格的文字判定“优先”和“放宽”；未通过核对时返回 null。原文所在的单元格必须存在。 */
+    private Condition checkCondition(GlobalCondition condition, SortedMap<Integer, Map<String, String>> rows) {
+        var cell = CELL.matcher(condition.evidence().cell());
+        String source = cell.matches() ? rows.get(Integer.valueOf(cell.group(2))).get(cell.group(1)) : "";
+        return ConditionChecker.check(condition.field(), String.valueOf(condition.value()), true,
+                condition.evidence().text(), source);
     }
 
     private boolean evidenceExists(Evidence evidence, SortedMap<Integer, Map<String, String>> rows) {
@@ -183,7 +200,8 @@ public class PlanExtractor {
     }
 
     private void extractSheet(SheetPlan sheet, SortedMap<Integer, Map<String, String>> rows,
-            List<CellRangeAddress> regions, List<JobRow> jobs, List<SheetReport> reports, List<String> reviewReasons) {
+            List<CellRangeAddress> regions, List<JobRow> jobs, List<SheetReport> reports,
+            List<ReviewReason> reviewReasons) {
         var dataRows = rows.tailMap(sheet.dataStartRow());
         Map<String, Map<Integer, String>> filled = fillDown(sheet, rows, regions);
         Set<Integer> skipRows = sheet.skipRows().stream().map(SkipRow::row).collect(Collectors.toSet());
@@ -218,8 +236,10 @@ public class PlanExtractor {
 
             if (skipRows.contains(rowNo)) {
                 if (!notJob && fields.containsKey(ParsePlan.FIELD_TITLE)) {
-                    reviewReasons.add(sheet.name() + " 第 " + rowNo + " 行被跳过，但看起来是岗位："
-                            + fields.get(ParsePlan.FIELD_TITLE));
+                    String skippedTitle = fields.get(ParsePlan.FIELD_TITLE);
+                    reviewReasons.add(new ReviewReason(
+                            sheet.name() + " 第 " + rowNo + " 行被跳过，但看起来是岗位：" + skippedTitle,
+                            position(sheet.name(), rowNo) + " was skipped, but it may be a job: " + skippedTitle));
                 }
                 Integer total = FieldParser.headcount(fields.getOrDefault(ParsePlan.FIELD_HEADCOUNT, ""));
                 if (total != null && TOTAL.matcher(firstCell).matches()) {
@@ -232,7 +252,9 @@ public class PlanExtractor {
             emptyCounts.replaceAll((field, count) -> fields.containsKey(field) ? count : count + 1);
             sheet.constants().keySet().forEach(field -> fields.put(field, sheet.name()));
             JobRow job = toJob(sheet.name(), rowNo, fields, raw, notJob);
-            job.issues().forEach(issue -> reviewReasons.add(sheet.name() + " 第 " + rowNo + " 行：" + issue));
+            job.issues().forEach(issue -> reviewReasons.add(new ReviewReason(
+                    sheet.name() + " 第 " + rowNo + " 行：" + issue,
+                    position(sheet.name(), rowNo) + " " + ISSUE_NOTICES.get(issue))));
             extracted.add(job);
         });
 
@@ -264,10 +286,10 @@ public class PlanExtractor {
             boolean notJob) {
         List<String> issues = new ArrayList<>();
         if (!fields.containsKey(ParsePlan.FIELD_TITLE)) {
-            issues.add("岗位名称为空");
+            issues.add(ISSUE_NO_TITLE);
         }
         if (notJob) {
-            issues.add("疑似合计、备注或重复表头");
+            issues.add(ISSUE_NOT_JOB);
         }
 
         List<String> unrecognized = new ArrayList<>();
@@ -288,7 +310,7 @@ public class PlanExtractor {
     }
 
     private void checkTotals(String sheetName, List<JobRow> jobs, Map<Integer, Integer> totals,
-            List<String> reviewReasons) {
+            List<ReviewReason> reviewReasons) {
         // 有“若干”等无法识别的人数时，合计没有可比性
         if (jobs.stream().anyMatch(job -> job.unrecognized().contains(ParsePlan.FIELD_HEADCOUNT))) {
             return;
@@ -296,9 +318,16 @@ public class PlanExtractor {
         int sum = jobs.stream().filter(job -> job.headcount() != null).mapToInt(JobRow::headcount).sum();
         totals.forEach((rowNo, total) -> {
             if (total != sum) {
-                reviewReasons.add(sheetName + " 第 " + rowNo + " 行合计为 " + total + "，提取的人数合计为 " + sum);
+                reviewReasons.add(new ReviewReason(
+                        sheetName + " 第 " + rowNo + " 行合计为 " + total + "，提取的人数合计为 " + sum,
+                        position(sheetName, rowNo) + " says " + total
+                                + " openings in total, but the extracted jobs add up to " + sum + "."));
             }
         });
+    }
+
+    private static String position(String sheetName, int rowNo) {
+        return "Sheet \"" + sheetName + "\", row " + rowNo;
     }
 
     private static boolean isBlank(String text) {

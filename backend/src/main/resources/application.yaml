@@ -7,11 +7,18 @@ spring:
   threads:
     virtual:
       enabled: true
-  datasource:
-    url: ${DB_URL:jdbc:postgresql://localhost:5432/job_agent}
-    username: ${DB_USERNAME:job_agent}
-    password: ${DB_PASSWORD:job_agent}
+  autoconfigure:
+    # 默认不连接数据库；需要时用 db profile 启动，见 application-db.yaml
+    exclude: org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration
+  servlet:
+    multipart:
+      max-file-size: 10MB
+      # 略大于单个文件的上限，给表单的其他内容留出空间
+      max-request-size: 11MB
   ai:
+    retry:
+      # 默认重试 10 次，模型超时后会拖几十分钟
+      max-attempts: 1
     dashscope:
       api-key: ${DASHSCOPE_API_KEY:}
       # 单位为秒；默认 60 秒，子表较多时模型来不及写完方案
@@ -25,3 +32,7 @@ spring:
       limits:
         max-calls-per-tool-default: 15
         max-total-tool-calls: 30
+server:
+  tomcat:
+    # 读完超限的请求再返回 413，否则浏览器只看到连接中断
+    max-swallow-size: 50MB
