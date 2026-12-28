@@ -8,9 +8,13 @@ import com.jobagent.parsing.model.JobRequirements;
 import com.jobagent.parsing.model.ParsePlan;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
+import java.util.function.Function;
+import java.util.stream.Stream;
 
 /**
  * 组织发给 AI 的任职要求文字，并核对返回的条件。
@@ -50,7 +54,33 @@ public final class RequirementTexts {
                     job.fields().get(ParsePlan.FIELD_EDUCATION), sourceText));
         }
         conditions.addAll(checked.conditions());
-        return new JobRequirements(job, sourceText, List.copyOf(conditions), checked.problems());
+
+        RequirementGaps.Reviewed reviewed = RequirementGaps.review(sourceText, conditions);
+        List<Condition> supported = reviewed.conditions();
+        Set<String> gaps = new LinkedHashSet<>(checked.problems());
+        gaps.addAll(reviewed.problems());
+        gaps.addAll(RequirementGaps.missing(sourceText, supported));
+        Stream.concat(job.fields().values().stream(), job.raw().values().stream())
+                .forEach(text -> gaps.addAll(RequirementGaps.review(text, supported).problems()));
+
+        // 工作权利可能写在没有交给 AI 的列里，例如岗位名称或没有对应字段的列
+        List<String> problems = new ArrayList<>(gaps);
+        Stream.of(Stream.of(sourceText), job.fields().values().stream(), job.raw().values().stream())
+                .flatMap(Function.identity())
+                .flatMap(text -> WorkRightsChecker.uncovered(text, supported).stream())
+                .map(RequirementTexts::workRightsProblem).distinct()
+                .filter(problem -> !problems.contains(problem)).forEach(problems::add);
+        if (job.unrecognized().contains(Condition.WORK_RIGHTS)) {
+            problems.add("表格中有工作权利相关的内容，但没有识别为条件");
+        }
+        if (job.unrecognized().contains(RequirementGaps.UNSUPPORTED)) {
+            problems.add("有要求无法准确表达，或没有确定属于哪个岗位");
+        }
+        return new JobRequirements(job, sourceText, supported, List.copyOf(problems));
+    }
+
+    private static String workRightsProblem(String sentence) {
+        return "提到工作权利，但没有拆成对应的 workRights 条件：" + sentence;
     }
 
     private static String join(JobRow job, boolean skipEducation) {
@@ -58,7 +88,8 @@ public final class RequirementTexts {
         LABELS.forEach((field, label) -> {
             String value = job.fields().get(field);
             if (value != null && !(skipEducation && ParsePlan.FIELD_EDUCATION.equals(field))) {
-                text.append(label).append('：').append(value).append('\n');
+                // 粘贴的文字没有列名，原样保留
+                text.append(job.sheetName() == null ? "" : label + "：").append(value).append('\n');
             }
         });
         return text.toString();
@@ -107,6 +138,7 @@ public final class RequirementTexts {
                 conditions.add(condition);
             }
         }
+        WorkRightsChecker.uncovered(text, conditions).forEach(s -> problems.add(workRightsProblem(s)));
         return new Checked(List.copyOf(conditions), List.copyOf(problems));
     }
 

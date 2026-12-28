@@ -8,5 +8,7 @@ package com.jobagent.analysis.model;
  */
 public enum SourceType {
     /** 上传的 Excel 岗位表 */
-    EXCEL
+    EXCEL,
+    /** 粘贴的招聘文字 */
+    TEXT
 }

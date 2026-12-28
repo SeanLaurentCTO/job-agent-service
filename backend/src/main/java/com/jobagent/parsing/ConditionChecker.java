@@ -1,9 +1,9 @@
 package com.jobagent.parsing;
 
 import com.jobagent.parsing.model.Condition;
-import java.text.Normalizer;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -24,11 +24,15 @@ final class ConditionChecker {
 
     /** 放宽说明中表示各类条件的词 */
     private static final Map<String, Pattern> TOPICS = Map.of(
-            Condition.EDUCATION, Pattern.compile("学历|学位|本科|硕士|博士"),
-            Condition.MAJORS, Pattern.compile("专业"),
-            Condition.EXPERIENCE, Pattern.compile("经验|经历|年限"),
-            Condition.MAX_AGE, Pattern.compile("年龄|岁"),
-            Condition.CERTIFICATE, Pattern.compile("证书|职称|资格"));
+            Condition.EDUCATION, Pattern.compile("学历|学位|本科|硕士|博士|(?i:\\b(degree|education|qualification))"),
+            Condition.MAJORS, Pattern.compile("专业|(?i:\\b(majors?|disciplines?|fields? of study)\\b)"),
+            Condition.EXPERIENCE, Pattern.compile("经验|经历|年限|(?i:\\bexperience)"),
+            Condition.MAX_AGE, Pattern.compile("年龄|岁|(?i:\\bage\\b)"),
+            Condition.CERTIFICATE, Pattern.compile("证书|职称|资格|(?i:\\b(certificat|licen[cs]e))"));
+
+    /** 值照抄原文的类型 */
+    private static final Set<String> VERBATIM = Set.of(
+            Condition.MAJORS, Condition.CERTIFICATE, Condition.POLITICAL_STATUS);
 
     private static final String RELAX = "放宽";
     private static final String CHINESE_DIGITS = "一二三四五六七八九十";
@@ -39,6 +43,7 @@ final class ConditionChecker {
     private static final char LINE_BREAK = '\u0001';
     private static final String SENTENCE_ENDS = ";。" + LINE_BREAK;
     private static final String CLAUSE_ENDS = "," + SENTENCE_ENDS;
+    private static final String ENGLISH_CLAUSE_ENDS = "()" + CLAUSE_ENDS;
 
     private ConditionChecker() {
     }
@@ -52,24 +57,54 @@ final class ConditionChecker {
         if (type == null || value == null || evidence == null || !valueMatches(type, value, evidence)) {
             return null;
         }
-        String text = Normalizer.normalize(source, Normalizer.Form.NFKC).strip()
-                .replaceAll("\\s*\\R\\s*", String.valueOf(LINE_BREAK)).replaceAll("\\s+", "");
-        String fragment = EDGE_PUNCTUATION.matcher(FieldParser.clean(evidence)).replaceAll("");
-        // 原文片段可以跨行
-        Matcher matcher = Pattern.compile(fragment.chars().mapToObj(c -> Pattern.quote(String.valueOf((char) c)))
-                .collect(Collectors.joining(LINE_BREAK + "?"))).matcher(text);
-        if (fragment.isEmpty() || !matcher.find()) {
+        if (Condition.WORK_RIGHTS.equals(type)) {
+            return WorkRightsChecker.check(value, required, evidence, source);
+        }
+        String text = source.lines().map(EnglishRules::normalize).filter(line -> !line.isEmpty())
+                .collect(Collectors.joining(String.valueOf(LINE_BREAK)));
+        String fragment = EDGE_PUNCTUATION.matcher(FieldParser.clean(EnglishRules.normalize(evidence))).replaceAll("");
+        if (fragment.isEmpty()) {
             return null;
         }
-        boolean preferred = expand(text, matcher, CLAUSE_ENDS).contains("优先");
-        boolean relaxable = expand(text, matcher, SENTENCE_ENDS).contains(RELAX) || relaxedElsewhere(type, text);
-        return new Condition(type, value.strip(), required && !preferred, relaxable, evidence.strip());
+        // 原文片段可以跨行
+        Matcher matcher = Pattern.compile("(?<![A-Za-z](?=[A-Za-z]))" + fragment.codePoints()
+                .mapToObj(c -> Pattern.quote(Character.toString(c)))
+                .collect(Collectors.joining("[ " + LINE_BREAK + "]*")) + "(?!(?<=[A-Za-z])[A-Za-z])",
+                Pattern.CASE_INSENSITIVE).matcher(text);
+        if (!matcher.find()) {
+            return null;
+        }
+        boolean isEnglish = !EnglishRules.hasChinese(evidence);
+        String clause = expand(text, matcher, isEnglish ? ENGLISH_CLAUSE_ENDS : CLAUSE_ENDS);
+        String sentence = expand(text, matcher, SENTENCE_ENDS);
+        boolean mustHave = required && !FieldParser.clean(clause).contains("优先");
+        if (isEnglish) {
+            Boolean english = EnglishRules.required(mustHave, fragmentOf(text, matcher), clause, sentence,
+                    text.substring(0, matcher.start()).replace(LINE_BREAK, '\n'), text.substring(matcher.end()));
+            // 中文分句已写明“优先”时不再按英文判断
+            if (english == null && !FieldParser.clean(clause).contains("优先")) {
+                return null;
+            }
+            mustHave = Boolean.TRUE.equals(english);
+        }
+        boolean relaxable = isRelaxed(sentence) || EnglishRules.hasEquivalent(sentence) || relaxedElsewhere(type, text);
+        // 全角数字等写法统一为标准值，匹配时才能比较
+        String standard = VERBATIM.contains(type) ? value.strip() : FieldParser.clean(value);
+        return new Condition(type, standard, mustHave, relaxable, evidence.strip());
+    }
+
+    private static String fragmentOf(String text, Matcher matcher) {
+        return text.substring(matcher.start(), matcher.end());
+    }
+
+    private static boolean isRelaxed(String sentence) {
+        return FieldParser.clean(sentence).contains(RELAX) || EnglishRules.isRelaxable(sentence);
     }
 
     /** 放宽说明单独成句时：写明了对象就只适用于该类条件，如“年龄可放宽”；没写对象则适用于全部条件。 */
     private static boolean relaxedElsewhere(String type, String text) {
-        return Pattern.compile("[" + SENTENCE_ENDS + "]").splitAsStream(text)
-                .filter(sentence -> sentence.contains(RELAX))
+        return Pattern.compile("[" + SENTENCE_ENDS + "]|(?<=[A-Za-z)]{2})\\.(?= |$)").splitAsStream(text)
+                .filter(ConditionChecker::isRelaxed)
                 .anyMatch(sentence -> TOPICS.containsKey(type) && TOPICS.get(type).matcher(sentence).find()
                         || TOPICS.values().stream().noneMatch(topic -> topic.matcher(sentence).find()));
     }
@@ -81,6 +116,11 @@ final class ConditionChecker {
         if (v.isEmpty() || !Condition.TYPES.contains(type)) {
             return false;
         }
+        if (!EnglishRules.hasChinese(evidence) && !Condition.WORK_RIGHTS.equals(type)) {
+            return EnglishRules.valueMatches(type, VERBATIM.contains(type) ? value : v, evidence)
+                    || Condition.GRADUATE_YEARS.equals(type) && (text.equals(v)
+                    || RequirementGaps.inYearRange(v, evidence));
+        }
         return switch (type) {
             case Condition.EDUCATION -> EDUCATION_WORDS.getOrDefault(v, List.of()).stream().anyMatch(text::contains);
             case Condition.MAX_AGE -> isNumber(v) && (find(text, number(v) + "(\\(含\\))?周?岁")
@@ -88,7 +128,9 @@ final class ConditionChecker {
             case Condition.EXPERIENCE -> isNumber(v)
                     && find(text, number(v) + "(\\(含\\))?\\+?([-~—至到]\\d+)?(个?完整)?(年|周年)");
             case Condition.GRADUATE_YEARS -> v.length() == 4 && isNumber(v)
-                    && (find(text, number(v)) || find(text, number(v.substring(2)) + "届"));
+                    && (find(text, number(v)) || find(text, number(v.substring(2)) + "届")
+                    || RequirementGaps.inYearRange(v, evidence));
+            case Condition.WORK_RIGHTS -> WorkRightsChecker.valueMatches(v, evidence);
             default -> text.contains(v);
         };
     }
@@ -112,13 +154,27 @@ final class ConditionChecker {
     /** 从匹配位置向两侧扩展到最近的边界。 */
     private static String expand(String text, Matcher matcher, String ends) {
         int start = matcher.start();
-        while (start > 0 && ends.indexOf(text.charAt(start - 1)) < 0) {
+        while (start > 0 && !isEnd(text, start - 1, ends)) {
             start--;
         }
         int end = matcher.end();
-        while (end < text.length() && ends.indexOf(text.charAt(end)) < 0) {
+        while (end < text.length() && !isEnd(text, end, ends)) {
             end++;
         }
         return text.substring(start, end);
+    }
+
+    /** 英文句号后面有空格才算句尾；“e.g.”“U.S.”等单个字母后的句号不算。 */
+    private static boolean isEnd(String text, int index, String ends) {
+        char c = text.charAt(index);
+        if (c != '.') {
+            return ends.indexOf(c) >= 0;
+        }
+        boolean beforeSpace = index + 1 == text.length() || " \u0001".indexOf(text.charAt(index + 1)) >= 0;
+        return beforeSpace && index >= 2 && isLatin(text.charAt(index - 1)) && isLatin(text.charAt(index - 2));
+    }
+
+    private static boolean isLatin(char c) {
+        return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z';
     }
 }

@@ -2,11 +2,13 @@ package com.jobagent.analysis.controller;
 
 import com.jobagent.analysis.model.AnalysisVO;
 import com.jobagent.analysis.model.SubmitVO;
+import com.jobagent.analysis.model.TextDTO;
 import com.jobagent.analysis.service.AnalysisService;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
@@ -33,6 +35,12 @@ public class AnalysisController {
     @ResponseStatus(HttpStatus.ACCEPTED)
     public SubmitVO submitExcel(@RequestParam("file") MultipartFile file) {
         return new SubmitVO(analysisService.submitExcel(file));
+    }
+
+    @PostMapping("/text")
+    @ResponseStatus(HttpStatus.ACCEPTED)
+    public SubmitVO submitText(@RequestBody TextDTO request) {
+        return new SubmitVO(analysisService.submitText(request.text()));
     }
 
     @GetMapping("/{id}")

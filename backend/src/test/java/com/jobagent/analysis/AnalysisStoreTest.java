@@ -3,6 +3,7 @@ package com.jobagent.analysis;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.jobagent.analysis.model.AnalysisResult;
+import com.jobagent.analysis.model.SourceType;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -40,8 +41,8 @@ class AnalysisStoreTest {
 
     @Test
     void removesFinishedAnalysesAfterRetention() {
-        String finished = store.create("a.xlsx");
-        String running = store.create("b.xlsx");
+        String finished = store.create(SourceType.EXCEL, "a.xlsx");
+        String running = store.create(SourceType.EXCEL, "b.xlsx");
         now = now.plusSeconds(20);
         store.finish(finished, RESULT);
         now = now.plus(AnalysisStore.RETENTION);
@@ -54,15 +55,15 @@ class AnalysisStoreTest {
 
     @Test
     void removesOldestFinishedAnalysisWhenFull() {
-        String running = store.create("running.xlsx");
-        String oldest = store.create("oldest.xlsx");
+        String running = store.create(SourceType.EXCEL, "running.xlsx");
+        String oldest = store.create(SourceType.EXCEL, "oldest.xlsx");
         store.finish(oldest, RESULT);
         for (int i = 2; i < AnalysisStore.MAX_SIZE; i++) {
-            store.finish(store.create(i + ".xlsx"), RESULT);
+            store.finish(store.create(SourceType.EXCEL, i + ".xlsx"), RESULT);
         }
         assertThat(store.get(oldest)).isNotNull();
 
-        store.create("new.xlsx");
+        store.create(SourceType.EXCEL, "new.xlsx");
         assertThat(store.get(oldest)).isNull();
         assertThat(store.get(running)).isNotNull();
     }

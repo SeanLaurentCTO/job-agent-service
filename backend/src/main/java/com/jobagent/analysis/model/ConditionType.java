@@ -16,6 +16,8 @@ public enum ConditionType {
     MAJOR(Condition.MAJORS),
     /** 毕业年份 */
     GRADUATION_YEAR(Condition.GRADUATE_YEARS),
+    /** 工作权利 */
+    WORK_RIGHTS(Condition.WORK_RIGHTS),
     /** 最低工作年数 */
     EXPERIENCE(Condition.EXPERIENCE),
     /** 年龄上限 */

@@ -19,6 +19,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.SortedMap;
 import java.util.TreeMap;
@@ -65,8 +66,11 @@ public class PlanExtractor {
         List<SheetReport> reports = new ArrayList<>();
         List<JobRow> jobs = new ArrayList<>();
         List<Condition> conditions = new ArrayList<>();
+        boolean workRightsMissed = false;
+        boolean unsupported = false;
         for (SheetPlan sheet : plan.sheets()) {
             var sheetRows = rows.get(sheet.name());
+            workRightsMissed |= missesWorkRights(sheet, sheetRows, reader.mergedRegions(sheet.name()));
             if (infos.get(sheet.name()).hidden()) {
                 // 隐藏的对照表、报名表很常见，不影响岗位；隐藏的岗位和说明才需要确认
                 if (!sheetRows.isEmpty() && REVIEW_WHEN_HIDDEN.contains(sheet.role())) {
@@ -76,8 +80,14 @@ public class PlanExtractor {
             } else if (ParsePlan.ROLE_JOBS.equals(sheet.role())) {
                 extractSheet(sheet, sheetRows, reader.mergedRegions(sheet.name()), jobs, reports, reviewReasons);
             } else if (ParsePlan.ROLE_NOTES.equals(sheet.role())) {
-                sheet.globalConditions().forEach(c -> conditions.add(checkCondition(c, sheetRows)));
+                unsupported |= collectConditions(sheet, sheetRows, conditions);
             }
+        }
+        if (workRightsMissed) {
+            jobs.replaceAll(PlanExtractor::markWorkRights);
+        }
+        if (unsupported) {
+            jobs.replaceAll(job -> mark(job, RequirementGaps.UNSUPPORTED));
         }
         if (jobs.isEmpty()) {
             reviewReasons.add(new ReviewReason("没有提取到任何岗位", "No jobs were found in this file."));
@@ -174,7 +184,8 @@ public class PlanExtractor {
         for (GlobalCondition condition : sheet.globalConditions()) {
             if (!evidenceExists(condition.evidence(), rows)) {
                 errors.add("通用条件的原文在对应单元格中不存在：" + condition);
-            } else if (checkCondition(condition, rows) == null) {
+            } else if (!Condition.WORK_RIGHTS.equals(condition.field()) && checkCondition(condition, rows) == null) {
+                // 工作权利归不了类很常见，不因此退回整份方案，由 missesWorkRights 标记
                 errors.add("通用条件的 field 无效，或 value 与原文不一致：" + condition);
             }
         }
@@ -187,6 +198,67 @@ public class PlanExtractor {
         String source = cell.matches() ? rows.get(Integer.valueOf(cell.group(2))).get(cell.group(1)) : "";
         return ConditionChecker.check(condition.field(), String.valueOf(condition.value()), true,
                 condition.evidence().text(), source);
+    }
+
+    /**
+     * 岗位行以外的文字提到了工作权利，但没有对应的通用条件。这类文字可能适用于全部岗位，因此全部标记。
+     * 报名表和对照表常有“国籍”等填写项，不检查。
+     */
+    private boolean missesWorkRights(SheetPlan sheet, SortedMap<Integer, Map<String, String>> rows,
+            List<CellRangeAddress> regions) {
+        if (ParsePlan.ROLE_FORM.equals(sheet.role()) || ParsePlan.ROLE_LOOKUP.equals(sheet.role())) {
+            return false;
+        }
+        boolean isJobs = ParsePlan.ROLE_JOBS.equals(sheet.role());
+        List<Condition> conditions = sheet.globalConditions().stream()
+                .filter(condition -> ParsePlan.ROLE_NOTES.equals(sheet.role()))
+                .map(condition -> checkCondition(condition, rows)).filter(Objects::nonNull).toList();
+        Set<Integer> skipped = sheet.skipRows().stream().map(SkipRow::row).collect(Collectors.toSet());
+        boolean outsideJobs = rows.entrySet().stream()
+                .filter(row -> !isJobs || row.getKey() < sheet.dataStartRow() || skipped.contains(row.getKey()))
+                .flatMap(row -> row.getValue().entrySet().stream()
+                        // 已对应字段的列由 extractSheet 逐行检查
+                        .filter(cell -> !sheet.headerRows().contains(row.getKey())
+                                || !sheet.columns().containsKey(cell.getKey())))
+                .map(Map.Entry::getValue)
+                .anyMatch(text -> !WorkRightsChecker.uncovered(text, conditions).isEmpty());
+        // 纵向合并、但方案没有要求向下填充的单元格，只有第一行能读到
+        return outsideJobs || isJobs && regions.stream()
+                .filter(region -> region.getLastRow() > region.getFirstRow())
+                .filter(region -> !sheet.fillDownColumns()
+                        .contains(CellReference.convertNumToColString(region.getFirstColumn())))
+                .map(region -> rows.getOrDefault(region.getFirstRow() + 1, Map.of())
+                        .getOrDefault(CellReference.convertNumToColString(region.getFirstColumn()), ""))
+                .anyMatch(WorkRightsChecker::mentions);
+    }
+
+    /** 收集说明子表的通用条件；有现有条件无法准确表达的写法时返回 true。 */
+    private boolean collectConditions(SheetPlan sheet, SortedMap<Integer, Map<String, String>> rows,
+            List<Condition> conditions) {
+        List<Condition> checked = sheet.globalConditions().stream()
+                .map(condition -> checkCondition(condition, rows)).filter(Objects::nonNull).toList();
+        List<Condition> supported = new ArrayList<>(checked);
+        boolean unsupported = false;
+        for (String text : rows.values().stream().flatMap(row -> row.values().stream()).toList()) {
+            List<Condition> own = checked.stream().filter(condition -> text.contains(condition.evidence())).toList();
+            RequirementGaps.Reviewed reviewed = RequirementGaps.review(text, own);
+            supported.removeIf(condition -> own.contains(condition) && !reviewed.conditions().contains(condition));
+            reviewed.conditions().stream().filter(condition -> !checked.contains(condition)).forEach(supported::add);
+            unsupported |= !reviewed.problems().isEmpty();
+        }
+        conditions.addAll(supported);
+        return unsupported;
+    }
+
+    private static JobRow markWorkRights(JobRow job) {
+        return mark(job, Condition.WORK_RIGHTS);
+    }
+
+    private static JobRow mark(JobRow job, String mark) {
+        List<String> unrecognized = new ArrayList<>(job.unrecognized());
+        unrecognized.add(mark);
+        return new JobRow(job.sheetName(), job.rowNo(), job.fields(), job.headcount(), job.minEducation(),
+                job.deadline(), job.raw(), List.copyOf(unrecognized), job.issues());
     }
 
     private boolean evidenceExists(Evidence evidence, SortedMap<Integer, Map<String, String>> rows) {
@@ -214,6 +286,11 @@ public class PlanExtractor {
                 .flatMap(rowNo -> rows.getOrDefault(rowNo, Map.of()).entrySet().stream())
                 .filter(cell -> ParsePlan.FIELD_TITLE.equals(sheet.columns().get(cell.getKey())))
                 .map(cell -> FieldParser.clean(cell.getValue())).collect(Collectors.toSet());
+
+        // 表头写明工作权利的列，内容可能只有“是”“否”，单看内容无法判断
+        List<String> workRightsColumns = columns.stream().filter(column -> sheet.headerRows().stream()
+                .anyMatch(rowNo -> WorkRightsChecker.mentions(
+                        rows.getOrDefault(rowNo, Map.of()).getOrDefault(column, "")))).toList();
 
         List<JobRow> extracted = new ArrayList<>();
         Map<Integer, Integer> totals = new TreeMap<>();
@@ -255,7 +332,10 @@ public class PlanExtractor {
             job.issues().forEach(issue -> reviewReasons.add(new ReviewReason(
                     sheet.name() + " 第 " + rowNo + " 行：" + issue,
                     position(sheet.name(), rowNo) + " " + ISSUE_NOTICES.get(issue))));
-            extracted.add(job);
+            boolean unclearWorkRights = workRightsColumns.stream().map(column ->
+                            raw.getOrDefault(column, filled.getOrDefault(column, Map.of()).getOrDefault(rowNo, "")))
+                    .anyMatch(text -> !WorkRightsChecker.mentions(text));
+            extracted.add(unclearWorkRights ? markWorkRights(job) : job);
         });
 
         checkTotals(sheet.name(), extracted, totals, reviewReasons);

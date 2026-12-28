@@ -10,6 +10,13 @@ spring:
   autoconfigure:
     # 默认不连接数据库；需要时用 db profile 启动，见 application-db.yaml
     exclude: org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration
+  jackson:
+    # 不把数字当作枚举序号，也不把小数截断成整数，否则错误的请求会被当成有效资料
+    datatype:
+      enum:
+        fail-on-numbers-for-enums: true
+    deserialization:
+      accept-float-as-int: false
   servlet:
     multipart:
       max-file-size: 10MB

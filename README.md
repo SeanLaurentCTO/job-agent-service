@@ -10,6 +10,15 @@ Built for Cosmo Hacks 2026 (College+ division). Theme: Tech for Student & Commun
 
 Job postings hide the rules that decide whether a student can apply at all: minimum degree, accepted majors, graduation year and work rights. In large recruitment spreadsheets, those rules are spread across long cells and many rows. Students spend hours reading, and can still miss the one line that rules them out.
 
+## Who it is for
+
+Built first for Chinese students applying both at home and abroad. They face two very different kinds of job posting:
+
+- **At home:** large recruitment spreadsheets, often from state-owned companies, with rules on degree, major and graduation year.
+- **Abroad:** English job ads, where work rights and visa sponsorship can decide everything.
+
+CanIApply is designed to handle both with the same checks. It is not limited to one group: any student can use it to check a posting in English or Chinese.
+
 ## What it does
 
 1. Upload an `.xls` or `.xlsx` job list, or paste a job posting.
@@ -25,8 +34,8 @@ If something is missing or ambiguous, CanIApply says **Unclear** and explains wh
 |---|---|
 | Upload an Excel job list and extract jobs and requirements | API working; not yet connected to the page |
 | Web page | Built and checked with simulated data |
-| Eligibility check | In progress |
-| Paste a job posting | Planned |
+| Eligibility check | API working; not yet connected to the page |
+| Paste a job posting | In progress |
 
 ## How it works
 
@@ -34,7 +43,7 @@ The AI model reads structure. Ordinary code makes the decisions.
 
 - **Finding jobs:** the model looks at the spreadsheet through a small set of read-only tools and proposes a plan: which sheet holds jobs, and which column means what. Code validates the plan and copies the data from the cells.
 - **Reading requirements:** the model splits long requirement text into conditions and quotes the source for each one. Code rejects a condition if the quote is not in the original text or does not support the value.
-- **Checking eligibility:** fixed rules, not the model, will decide the result.
+- **Checking eligibility:** fixed rules, not the model, decide the result.
 
 **Stack:** Java 21, Spring Boot 4.2, Spring AI, Apache POI, Vue 3, TypeScript, Vite.
 

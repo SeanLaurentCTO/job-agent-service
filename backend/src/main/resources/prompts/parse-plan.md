@@ -51,6 +51,6 @@
 
 globalConditions 只写原文明确写出、适用于全部岗位的条件。evidence.cell 是所在单元格，例如 A5；evidence.text 必须逐字照抄该单元格中的片段。原文没有的条件不要写。
 
-field 只能是：education、majors、experience、maxAge、graduateYears、certificate、politicalStatus。education 的 value 只能是 ASSOCIATE、BACHELOR、MASTER、DOCTOR；experience、maxAge、graduateYears 的 value 只写数字；其余照抄原文。其他说明不用写成条件。
+field 只能是：education、majors、experience、maxAge、graduateYears、certificate、politicalStatus、workRights。education 的 value 只能是 ASSOCIATE、BACHELOR、MASTER、DOCTOR；experience、maxAge、graduateYears 的 value 只写数字；workRights 的 value 只能是 CITIZEN（须为公民）、CITIZEN_OR_PR（须为公民或永久居民）、NO_SPONSORSHIP（须已有工作许可，或不提供签证担保），evidence.text 要包含整个要求；其余照抄原文。其他说明不用写成条件。
 
 不适用的列表填空列表，不适用的对象填空对象。

@@ -22,6 +22,15 @@ public interface AnalysisService {
     String submitExcel(MultipartFile file);
 
     /**
+     * 检查粘贴的招聘文字并在后台开始分析，不等待结果。
+     *
+     * @param text 招聘文字
+     * @return 分析编号
+     * @throws AnalysisException 文字为空或过长，或同时进行的分析过多
+     */
+    String submitText(String text);
+
+    /**
      * 查询进度和结果。
      *
      * @param id 分析编号

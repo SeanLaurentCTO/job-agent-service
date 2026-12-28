@@ -24,6 +24,7 @@ import com.jobagent.parsing.model.ParsePlan;
 import com.jobagent.parsing.model.RequirementOutcome;
 import com.jobagent.parsing.service.ParseService;
 import com.jobagent.parsing.service.RequirementService;
+import com.jobagent.parsing.service.TextParseService;
 import jakarta.annotation.PreDestroy;
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -34,6 +35,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Semaphore;
@@ -63,16 +65,22 @@ public class AnalysisServiceImpl implements AnalysisService {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(AnalysisServiceImpl.class);
     private static final List<String> EXTENSIONS = List.of(".xls", ".xlsx");
+
+    /** 粘贴文字去掉首尾空白后的字符数上限 */
+    private static final int MAX_TEXT_LENGTH = 20_000;
     private static final String TIMEOUT = "Timeout";
 
     private final ParseService parseService;
+    private final TextParseService textParseService;
     private final RequirementService requirementService;
     private final AnalysisStore store = new AnalysisStore(Clock.systemUTC());
     private final Semaphore slots = new Semaphore(MAX_RUNNING);
     private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
 
-    public AnalysisServiceImpl(ParseService parseService, RequirementService requirementService) {
+    public AnalysisServiceImpl(ParseService parseService, TextParseService textParseService,
+            RequirementService requirementService) {
         this.parseService = parseService;
+        this.textParseService = textParseService;
         this.requirementService = requirementService;
     }
 
@@ -94,9 +102,9 @@ public class AnalysisServiceImpl implements AnalysisService {
             temp = Files.createTempFile("job-analysis-", extension);
             file.transferTo(temp);
             requireReadable(temp);
-            String id = store.create(name);
+            String id = store.create(SourceType.EXCEL, name);
             Path saved = temp;
-            executor.execute(() -> run(id, saved));
+            executor.execute(() -> run(id, () -> parseService.parse(saved.toFile()), saved));
             started = true;
             return id;
         } catch (IOException e) {
@@ -109,6 +117,46 @@ public class AnalysisServiceImpl implements AnalysisService {
     }
 
     @Override
+    public String submitText(String text) {
+        String trimmed = trim(text == null ? "" : text);
+        if (trimmed.isEmpty() || trimmed.codePointCount(0, trimmed.length()) > MAX_TEXT_LENGTH) {
+            throw new AnalysisException(ErrorCode.INVALID_REQUEST);
+        }
+        if (!slots.tryAcquire()) {
+            throw new AnalysisException(ErrorCode.TOO_MANY_ANALYSES);
+        }
+        boolean started = false;
+        try {
+            String id = store.create(SourceType.TEXT, null);
+            executor.execute(() -> run(id, () -> textParseService.parse(trimmed), null));
+            started = true;
+            return id;
+        } finally {
+            if (!started) {
+                release(null);
+            }
+        }
+    }
+
+    /** 去掉首尾空白，包括网页中常见的不换行空格和零宽空格，否则看起来为空的内容也会提交。 */
+    private static String trim(String text) {
+        int start = 0;
+        int end = text.length();
+        while (start < end && isBlank(text.charAt(start))) {
+            start++;
+        }
+        while (end > start && isBlank(text.charAt(end - 1))) {
+            end--;
+        }
+        return text.substring(start, end);
+    }
+
+    private static boolean isBlank(char c) {
+        return Character.isWhitespace(c) || Character.isSpaceChar(c) || Character.isISOControl(c)
+                || Character.getType(c) == Character.FORMAT;
+    }
+
+    @Override
     public AnalysisVO getAnalysis(String id) {
         Analysis analysis = store.get(id);
         if (analysis == null) {
@@ -117,11 +165,11 @@ public class AnalysisServiceImpl implements AnalysisService {
         AnalysisResult result = analysis.result();
         long elapsed = store.elapsedSeconds(analysis);
         if (result == null) {
-            return new AnalysisVO(id, SourceType.EXCEL, analysis.sourceName(), AnalysisStatus.RUNNING,
+            return new AnalysisVO(id, analysis.sourceType(), analysis.sourceName(), AnalysisStatus.RUNNING,
                     analysis.stage(), elapsed, null, List.of(), List.of());
         }
         boolean failed = result.error() != null;
-        return new AnalysisVO(id, SourceType.EXCEL, analysis.sourceName(),
+        return new AnalysisVO(id, analysis.sourceType(), analysis.sourceName(),
                 failed ? AnalysisStatus.FAILED : AnalysisStatus.COMPLETED, null, elapsed,
                 failed ? result.error().toVO() : null, result.notices(), result.jobs());
     }
@@ -145,10 +193,11 @@ public class AnalysisServiceImpl implements AnalysisService {
         }
     }
 
-    private void run(String id, Path file) {
+    /** file 为需要在结束后删除的临时文件，可以为空。 */
+    private void run(String id, Callable<ParseOutcome> parser, Path file) {
         AnalysisResult result;
         try {
-            result = analyze(id, file);
+            result = analyze(id, parser);
         } catch (Throwable e) {
             // 包括内存不足：无论如何都要结束，否则前端会一直等待
             LOGGER.error("分析失败，id={}", id, e);
@@ -159,9 +208,9 @@ public class AnalysisServiceImpl implements AnalysisService {
         store.finish(id, result);
     }
 
-    private AnalysisResult analyze(String id, Path file) throws IOException {
+    private AnalysisResult analyze(String id, Callable<ParseOutcome> parser) throws Exception {
         long start = System.nanoTime();
-        ParseOutcome parsed = parseService.parse(file.toFile());
+        ParseOutcome parsed = parser.call();
         long parsedAt = System.nanoTime();
         ExtractionResult extracted = parsed.result();
         LOGGER.info("岗位提取结束，id={}，状态 {}，岗位 {}，提交 {} 次，token {}+{}，{} 毫秒", id, extracted.status(),
@@ -204,7 +253,7 @@ public class AnalysisServiceImpl implements AnalysisService {
         JobRow job = requirements.job();
         String sourceText = requirements.sourceText();
         return new JobVO(id, job.fields().get(ParsePlan.FIELD_TITLE), job.fields().get(ParsePlan.FIELD_EMPLOYER),
-                job.fields().get(ParsePlan.FIELD_LOCATIONS), job.sheetName(), job.rowNo(),
+                job.fields().get(ParsePlan.FIELD_LOCATIONS), job.sheetName(), job.sheetName() == null ? null : job.rowNo(),
                 sourceText.isEmpty() ? null : sourceText, !interrupted && requirements.problems().isEmpty(),
                 conditions.stream().map(c -> new ConditionVO(ConditionType.of(c.type()), c.value(), c.required(),
                         c.relaxable(), c.evidence())).toList());

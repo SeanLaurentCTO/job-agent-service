@@ -22,6 +22,9 @@ public enum ErrorCode {
     FILE_TOO_LARGE(HttpStatus.CONTENT_TOO_LARGE, "This file is larger than 10 MB. Please upload a smaller file."),
     /** 编号不存在或已清除 */
     ANALYSIS_NOT_FOUND(HttpStatus.NOT_FOUND, "This analysis doesn't exist or has expired. Please start a new one."),
+    /** 分析没有成功完成，不能匹配 */
+    ANALYSIS_NOT_READY(HttpStatus.CONFLICT,
+            "This analysis hasn't finished successfully, so jobs can't be checked yet."),
     /** 同时进行的分析过多 */
     TOO_MANY_ANALYSES(HttpStatus.TOO_MANY_REQUESTS,
             "Too many analyses are running. Please try again in a moment."),
@@ -32,7 +35,7 @@ public enum ErrorCode {
     MODEL_TIMEOUT(HttpStatus.INTERNAL_SERVER_ERROR, "The AI service took too long to respond. Please try again."),
     /** 没有找到岗位，只出现在分析结果的 error 中 */
     NO_JOBS_FOUND(HttpStatus.INTERNAL_SERVER_ERROR,
-            "We couldn't find any jobs in this file. Please check that it contains a list of jobs."),
+            "We couldn't find any jobs. Please check that your input includes at least one job title."),
     /** 其他错误，不返回内部细节 */
     INTERNAL_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "Something went wrong on our side. Please try again.");
 

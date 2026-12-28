@@ -6,6 +6,7 @@ import com.jobagent.analysis.model.ErrorVO;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.ErrorResponse;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -39,8 +40,8 @@ public class ApiExceptionHandler {
         if (e instanceof MaxUploadSizeExceededException) {
             return ErrorCode.FILE_TOO_LARGE;
         }
-        // Spring 自带的 4xx 异常都实现 ErrorResponse，例如缺少字段、方法不支持；表单格式错误除外
-        boolean clientError = e instanceof MultipartException
+        // Spring 自带的 4xx 异常都实现 ErrorResponse，例如缺少字段、方法不支持；表单和 JSON 格式错误除外
+        boolean clientError = e instanceof MultipartException || e instanceof HttpMessageNotReadableException
                 || e instanceof ErrorResponse response && response.getStatusCode().is4xxClientError();
         return clientError ? ErrorCode.INVALID_REQUEST : ErrorCode.INTERNAL_ERROR;
     }

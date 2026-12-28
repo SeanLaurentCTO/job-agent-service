@@ -3,6 +3,7 @@ package com.jobagent.analysis;
 import com.jobagent.analysis.model.Analysis;
 import com.jobagent.analysis.model.AnalysisResult;
 import com.jobagent.analysis.model.AnalysisStage;
+import com.jobagent.analysis.model.SourceType;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -34,25 +35,25 @@ public class AnalysisStore {
     }
 
     /** 新建一个进行中的分析，返回不可猜测的编号。 */
-    public synchronized String create(String sourceName) {
+    public synchronized String create(SourceType sourceType, String sourceName) {
         removeExpired();
         if (analyses.size() >= MAX_SIZE) {
             analyses.values().stream().filter(analysis -> analysis.result() != null).findFirst()
                     .ifPresent(oldest -> analyses.remove(oldest.id()));
         }
         String id = UUID.randomUUID().toString();
-        analyses.put(id, new Analysis(id, sourceName, AnalysisStage.FINDING_JOBS, clock.instant(), null, null));
+        analyses.put(id, new Analysis(id, sourceType, sourceName, AnalysisStage.FINDING_JOBS, clock.instant(), null, null));
         return id;
     }
 
     public synchronized void updateStage(String id, AnalysisStage stage) {
         analyses.computeIfPresent(id, (key, a) ->
-                new Analysis(id, a.sourceName(), stage, a.startedAt(), null, null));
+                new Analysis(id, a.sourceType(), a.sourceName(), stage, a.startedAt(), null, null));
     }
 
     public synchronized void finish(String id, AnalysisResult result) {
         analyses.computeIfPresent(id, (key, a) ->
-                new Analysis(id, a.sourceName(), null, a.startedAt(), clock.instant(), result));
+                new Analysis(id, a.sourceType(), a.sourceName(), null, a.startedAt(), clock.instant(), result));
     }
 
     /** 不存在或已过期时返回 null。 */

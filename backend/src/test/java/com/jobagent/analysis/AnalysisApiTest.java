@@ -75,13 +75,13 @@ class AnalysisApiTest {
                "B": "employer", "C": "locations", "D": "education", "E": "otherRequirements"}},
               {"name": "说明", "role": "notes", "globalConditions": [
                 {"field": "maxAge", "value": 35, "evidence": {"cell": "A1", "text": "年龄35周岁以下"}}]}]}}""";
+    private static final String PLAN_WITHOUT_NOTES = PLAN.replaceAll("(?s)\"notes\".*", "\"notes\"}]}}");
     /** 第一行被跳过，会触发人工复核 */
     private static final String REVIEW_PLAN = PLAN.replace("\"columns\": {\"A\"",
             "\"skipRows\": [{\"row\": 2, \"reason\": \"x\"}], \"columns\": {\"A\"");
-    /** 一批最多 8 条文字，都没有可拆的条件 */
-    private static final String NO_CONDITIONS = IntStream.rangeClosed(1, 8)
-            .mapToObj(id -> "{\"id\": " + id + ", \"conditions\": []}")
-            .collect(Collectors.joining(",", "{\"items\": [", "]}"));
+    private static final String NO_CONDITIONS = split("");
+    private static final String YEAR_2027 = split("""
+            {"type": "graduateYears", "value": "2027", "required": true, "evidence": "2027届"}""");
 
     @Autowired
     FakeModel model;
@@ -98,7 +98,7 @@ class AnalysisApiTest {
     void resetModel() {
         model.plans = List.of(PLAN);
         model.afterPlans = () -> { };
-        model.split = request -> NO_CONDITIONS;
+        model.split = AnalysisApiTest::splitYear;
     }
 
     @Test
@@ -218,7 +218,7 @@ class AnalysisApiTest {
             if (request.contains("编号9\n")) {
                 throw new ResourceAccessException("timeout", new SocketTimeoutException("Read timed out"));
             }
-            return NO_CONDITIONS;
+            return splitYear(request);
         };
         JsonNode result = analyze("jobs.xlsx", workbook(true, 9));
 
@@ -231,6 +231,91 @@ class AnalysisApiTest {
     }
 
     @Test
+    void uploadsQueriesAndMatches() throws Exception {
+        model.plans = List.of(PLAN_WITHOUT_NOTES);
+        model.split = request -> """
+                {"items": [{"id": 1, "conditions": [
+                  {"type": "majors", "value": "法学", "required": true, "evidence": "法学专业"},
+                  {"type": "workRights", "value": "CITIZEN_OR_PR", "required": true,
+                   "evidence": "须为澳大利亚公民或永久居民"}]}]}""";
+        String id = submit("jobs.xlsx", workbook("法学专业；须为澳大利亚公民或永久居民"));
+        JsonNode job = poll(id, null).get("jobs").get(0);
+        assertThat(job.get("complete").asBoolean()).isTrue();
+        assertThat(job.get("conditions").get(2).get("type").asString()).isEqualTo("WORK_RIGHTS");
+
+        String profile = "{\"education\": \"BACHELOR\", \"major\": \"法学\", \"graduationYear\": 2027, "
+                + "\"workRights\": \"%s\"}";
+        HttpResponse<String> response = match(id, profile.formatted("PERMANENT_RESIDENT"));
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(JsonMapper.shared().readTree(response.body())).isEqualTo(JsonMapper.shared().readTree("""
+                {"results": [{"jobId": "1", "verdict": "ELIGIBLE",
+                  "summary": "You meet every requirement we could check.", "checks": [
+                    {"type": "EDUCATION", "result": "MET", "reason": "Your education meets this requirement.",
+                     "missingInfo": null, "evidence": ["本科及以上"]},
+                    {"type": "MAJOR", "result": "MET", "reason": "Your major meets this requirement.",
+                     "missingInfo": null, "evidence": ["法学专业"]},
+                    {"type": "GRADUATION_YEAR", "result": "NOT_STATED",
+                     "reason": "The posting doesn't state a requirement for graduation year.",
+                     "missingInfo": null, "evidence": []},
+                    {"type": "WORK_RIGHTS", "result": "MET", "reason": "Your work rights meet this requirement.",
+                     "missingInfo": null, "evidence": ["须为澳大利亚公民或永久居民"]}]}]}"""));
+
+        assertThat(verdict(match(id, profile.formatted("FULL_WORK_RIGHTS")))).isEqualTo("NOT_ELIGIBLE");
+        assertThat(verdict(match(id, "{}"))).isEqualTo("UNCLEAR");
+        assertThat(verdict(match(id, "{\"education\": null, \"major\": null, \"graduationYear\": null, "
+                + "\"workRights\": null}"))).isEqualTo("UNCLEAR");
+    }
+
+    @Test
+    void unextractedWorkRightsAreNeverEligible() throws Exception {
+        model.plans = List.of(PLAN_WITHOUT_NOTES);
+        String id = submit("jobs.xlsx", workbook("须为澳大利亚公民"));
+        JsonNode result = poll(id, null);
+        assertThat(result.get("jobs").get(0).get("complete").asBoolean()).isFalse();
+        assertThat(result.get("notices")).hasSize(1);
+        assertThat(verdict(match(id, "{\"education\": \"DOCTOR\", \"workRights\": \"CITIZEN\"}")))
+                .isEqualTo("UNCLEAR");
+    }
+
+    @Test
+    void rejectsBadMatchRequests() throws Exception {
+        String id = submit("jobs.xlsx", workbook(true, 1));
+        poll(id, null);
+        for (String body : List.of("", "null", "[]", "{", "{\"education\": \"HIGH_SCHOOL\"}", "{\"education\": 1}",
+                "{\"workRights\": \"citizen\"}", "{\"workRights\": \"\"}", "{\"graduationYear\": 1949}",
+                "{\"graduationYear\": 2101}", "{\"graduationYear\": 2027.5}", "{\"graduationYear\": \"abc\"}",
+                "{\"major\": \"" + "a".repeat(101) + "\"}")) {
+            assertError(match(id, body), 400, "INVALID_REQUEST");
+        }
+        for (String body : List.of("{\"graduationYear\": 1950}", "{\"graduationYear\": 2100}",
+                "{\"major\": \"" + "a".repeat(100) + "\"}")) {
+            assertThat(match(id, body).statusCode()).isEqualTo(200);
+        }
+        assertError(match("unknown", "{}"), 404, "ANALYSIS_NOT_FOUND");
+    }
+
+    @Test
+    void matchesOnlyCompletedAnalyses() throws Exception {
+        CountDownLatch release = new CountDownLatch(1);
+        model.plans = List.of();
+        model.afterPlans = () -> {
+            try {
+                release.await(30, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                throw new IllegalStateException(e);
+            }
+        };
+        String id = submit("jobs.xlsx", workbook(true, 1));
+        try {
+            assertError(match(id, "{}"), 409, "ANALYSIS_NOT_READY");
+        } finally {
+            release.countDown();
+        }
+        assertThat(poll(id, null).get("status").asString()).isEqualTo("FAILED");
+        assertError(match(id, "{}"), 409, "ANALYSIS_NOT_READY");
+    }
+
+    @Test
     void showsProgressAndLimitsRunningAnalyses() throws Exception {
         CountDownLatch release = new CountDownLatch(1);
         model.split = request -> {
@@ -239,7 +324,7 @@ class AnalysisApiTest {
             } catch (InterruptedException e) {
                 throw new IllegalStateException(e);
             }
-            return NO_CONDITIONS;
+            return splitYear(request);
         };
         List<String> ids = new ArrayList<>();
         try {
@@ -268,6 +353,16 @@ class AnalysisApiTest {
         try (ExcelReader reader = new ExcelReader(new File("demo/demo.xlsx"))) {
             assertThat(reader.listSheets()).hasSize(1);
         }
+    }
+
+    /** 一批最多 8 条文字，每条都返回相同的条件 */
+    private static String split(String conditions) {
+        return IntStream.rangeClosed(1, 8).mapToObj(id -> "{\"id\": " + id + ", \"conditions\": [" + conditions + "]}")
+                .collect(Collectors.joining(",", "{\"items\": [", "]}"));
+    }
+
+    private static String splitYear(String request) {
+        return request.contains("2027届") ? YEAR_2027 : NO_CONDITIONS;
     }
 
     private void assertFailed(String code) throws Exception {
@@ -316,6 +411,15 @@ class AnalysisApiTest {
         return send(multipart("file", name, content));
     }
 
+    private HttpResponse<String> match(String id, String profile) throws Exception {
+        return send(request("/api/analyses/" + id + "/matches").header("Content-Type", "application/json")
+                .POST(BodyPublishers.ofString(profile)));
+    }
+
+    private static String verdict(HttpResponse<String> response) {
+        return JsonMapper.shared().readTree(response.body()).get("results").get(0).get("verdict").asString();
+    }
+
     private HttpResponse<String> get(String path) throws Exception {
         return send(request(path).GET());
     }
@@ -361,6 +465,18 @@ class AnalysisApiTest {
                 write(sheet, i, "法务" + i, "虚构公司", "南京", "本科及以上", "法学专业，2027届，编号" + i);
             }
             write(workbook.createSheet("说明"), 0, "年龄35周岁以下。");
+            workbook.write(out);
+            return out.toByteArray();
+        }
+    }
+
+    /** 只有一个岗位，要求为指定文字 */
+    private static byte[] workbook(String requirements) throws IOException {
+        try (Workbook workbook = WorkbookFactory.create(true); var out = new ByteArrayOutputStream()) {
+            Sheet sheet = workbook.createSheet("岗位");
+            write(sheet, 0, "岗位名称", "单位", "地点", "学历", "要求");
+            write(sheet, 1, "法务", "虚构公司", "悉尼", "本科及以上", requirements);
+            write(workbook.createSheet("说明"), 0, "请如实填写");
             workbook.write(out);
             return out.toByteArray();
         }

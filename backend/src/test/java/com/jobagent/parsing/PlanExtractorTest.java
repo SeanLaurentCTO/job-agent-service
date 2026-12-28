@@ -157,6 +157,61 @@ class PlanExtractorTest {
                 .containsExactly("没有提取到任何岗位");
     }
 
+    @Test
+    void marksJobsWhenWorkRightsAppearOutsideTheirText() throws IOException {
+        String plan = """
+                {"sheets": [{"name": "岗位", "role": "jobs", "headerRows": [2], "dataStartRow": 3,
+                  "columns": {"A": "title", "B": "otherRequirements"}, "skipRows": [{"row": 5, "reason": "备注"}]}]}""";
+        assertThat(marked("岗位表", "要求", "会计", "备注：无", plan)).containsExactly(false, false);
+        assertThat(marked("须为澳大利亚公民", "要求", "会计", "备注：无", plan)).containsExactly(true, true);
+        assertThat(marked("岗位表", "要求", "会计", "备注：不提供签证担保", plan)).containsExactly(true, true);
+        // 表头写明工作权利，内容却只有“是”
+        assertThat(marked("岗位表", "是否公民", "是", "备注：无", plan)).containsExactly(true, true);
+        // 内容本身写清楚时由条件拆分处理
+        assertThat(marked("岗位表", "工作权利", "须为公民", "备注：无", plan)).containsExactly(false, true);
+        // 该列没有对应字段
+        assertThat(marked("岗位表", "工作权利", "须为公民", "备注：无",
+                plan.replace(", \"B\": \"otherRequirements\"", ""))).containsExactly(true, true);
+    }
+
+    @Test
+    void extractsWorkRightsFromNotes() throws IOException {
+        String citizen = PLAN.replace("}}]}\n", "}}, {\"field\": \"workRights\", \"value\": \"CITIZEN\", "
+                + "\"evidence\": {\"cell\": \"A2\", \"text\": \"须为澳大利亚公民\"}}]}\n");
+        assertThat(citizen).isNotEqualTo(PLAN);
+        File file = dir.resolve("notes.xlsx").toFile();
+        for (String note : List.of("须为澳大利亚公民", "须为澳大利亚公民或永久居民")) {
+            try (Workbook workbook = WorkbookFactory.create(sample(true, "6")); var out = new FileOutputStream(file)) {
+                write(workbook.getSheet("填表说明"), 2, note);
+                workbook.write(out);
+            }
+            ExtractionResult result = run(file, citizen);
+            boolean exact = note.endsWith("公民");
+            // 归类不一致时不退回方案，但全部岗位都要标记
+            assertThat(result.status()).isEqualTo(Status.PASSED);
+            assertThat(result.globalConditions()).hasSize(exact ? 2 : 1);
+            assertThat(result.jobs()).allSatisfy(job -> assertThat(
+                    job.unrecognized().contains(Condition.WORK_RIGHTS)).isEqualTo(!exact));
+        }
+    }
+
+    /** 两个岗位是否被标记为工作权利不明确。第二个岗位的 B 列为空。 */
+    private List<Boolean> marked(String title, String header, String text, String note, String plan)
+            throws IOException {
+        File file = dir.resolve("rights.xlsx").toFile();
+        try (Workbook workbook = WorkbookFactory.create(true); var out = new FileOutputStream(file)) {
+            Sheet sheet = workbook.createSheet("岗位");
+            write(sheet, 1, title);
+            write(sheet, 2, "岗位名称", header);
+            write(sheet, 3, "会计", text);
+            write(sheet, 4, "出纳");
+            write(sheet, 5, note);
+            workbook.write(out);
+        }
+        return run(file, plan).jobs().stream()
+                .map(job -> job.unrecognized().contains(Condition.WORK_RIGHTS)).toList();
+    }
+
     @ParameterizedTest
     @CsvSource(delimiter = '|', quoteCharacter = '`', value = {
         "\"name\": \"填表说明\"      | \"name\": \"不存在\"        | 子表没有分类：填表说明",
