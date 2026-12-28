@@ -16,7 +16,8 @@ final class EnglishRules {
 
     /** 区分大小写的缩写写在 (?-i:) 中，例如 BA 只在后面接学位说法时才算学士 */
     private static final Map<String, Pattern> EDUCATION = Map.of(
-            "ASSOCIATE", ignoreCase("\\bassociate('s|s)? (degree|diploma)\\b|\\bassociate of (arts|science|applied)\\b"),
+            "ASSOCIATE",
+            ignoreCase("\\bassociate('s|s)? (degree|diploma)\\b|\\bassociate of (arts|science|applied)\\b"),
             "BACHELOR", ignoreCase("\\bbachelor(s|'s|s')?\\b|\\bundergraduate (degree|qualification)\\b"
                     + "|(?-i:\\bB\\.?(Sc|Eng|Com|Tech)\\b|\\bB\\.[AS]\\.|\\bB[AS](?= degree|/| in | or ))"),
             "MASTER", ignoreCase("(?<!scrum )(\\bmaster('s|s')(?! (the|your))\\b"
@@ -34,7 +35,8 @@ final class EnglishRules {
 
     /** 说明不是必须的词 */
     private static final String PREFERENCE = "(prefer(red|ably|ence)?|desirable|desired|favou?rable|favou?red"
-            + "|advantageous|an? (\\w+ )?(advantage|plus|bonus)|bonus points|(nice|good)[- ]to[- ]have|ideal(ly)?|optional"
+            + "|advantageous|an? (\\w+ )?(advantage|plus|bonus)|bonus points"
+            + "|(nice|good)[- ]to[- ]have|ideal(ly)?|optional"
             + "|not (strictly )?(required|essential|mandatory|necessary))\\b";
     private static final Pattern PREFERRED = ignoreCase("\\b" + PREFERENCE);
     private static final Pattern PREFERRED_AFTER = ignoreCase(
@@ -49,7 +51,8 @@ final class EnglishRules {
     private static final Pattern RELAXABLE = ignoreCase("\\b(be|been) (relaxed|waived)\\b|\\bwaivers?\\b"
             + "|\\bexceptions? (may|can|will|could)\\b|\\bnegotiable\\b|\\bflexib(le|ility) (on|about|regarding)\\b");
     private static final Pattern EQUIVALENT = ignoreCase(
-            "\\bor (an? )?(equivalent|comparable|commensurate)\\b|\\bequivalent (work |professional |industry )?experience\\b");
+            "\\bor (an? )?(equivalent|comparable|commensurate)\\b"
+            + "|\\bequivalent (work |professional |industry )?experience\\b");
 
     private EnglishRules() {
     }
@@ -69,13 +72,16 @@ final class EnglishRules {
         String text = normalize(evidence);
         return switch (type) {
             case Condition.EDUCATION -> EDUCATION.containsKey(value) && EDUCATION.get(value).matcher(text).find();
-            case Condition.EXPERIENCE -> isNumber(value) && ignoreCase("(?<![\\d.])(?<!\\d ?(-|–|—|~|to) ?)" + number(value)
-                    + " ?(\\+|plus|or more|\\(\\d+\\))? ?((-|–|—|~|to) ?\\d+ ?\\+? ?)?(full )?(years?|yrs?)\\b(?! (old|of age))")
+            case Condition.EXPERIENCE -> isNumber(value)
+                    && ignoreCase("(?<![\\d.])(?<!\\d ?(-|–|—|~|to) ?)" + number(value)
+                    + " ?(\\+|plus|or more|\\(\\d+\\))? ?((-|–|—|~|to) ?\\d+ ?\\+? ?)?"
+                    + "(full )?(years?|yrs?)\\b(?! (old|of age))")
                     .matcher(text).find();
-            case Condition.MAX_AGE -> isNumber(value) && ignoreCase("\\bage|\\bold(er)?\\b|\\byounger\\b").matcher(text).find()
+            case Condition.MAX_AGE -> isNumber(value)
+                    && ignoreCase("\\bage|\\bold(er)?\\b|\\byounger\\b").matcher(text).find()
                     && ignoreCase("\\b(under|below|up to|maximum|max|older than|exceed|exceeding|at most|younger than"
                     + "|limit)( age| of| is| the| :|:)* " + number(value) + "\\b"
-                    + "|\\b" + number(value) + " (years old |years of age )?(or|and) (under|below|younger)\\b"
+                    + "|\\b" + number(value) + " (years old |years of age |years )?(or|and) (under|below|younger)\\b"
                     + "|\\bage[ds]?:? (between )?\\d+ ?(-|–|to|and) ?" + number(value) + "\\b").matcher(text).find();
             case Condition.GRADUATE_YEARS -> value.length() == 4 && isNumber(value)
                     && Pattern.compile("(?<!\\d)" + value + "(?!\\d)").matcher(text).find()

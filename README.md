@@ -35,7 +35,7 @@ If something is missing or ambiguous, CanIApply says **Unclear** and explains wh
 | Upload an Excel job list and extract jobs and requirements | API working; not yet connected to the page |
 | Web page | Built and checked with simulated data |
 | Eligibility check | API working; not yet connected to the page |
-| Paste a job posting | In progress |
+| Paste a job posting | API built; still being tested with the real model |
 
 ## How it works
 

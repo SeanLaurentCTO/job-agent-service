@@ -76,7 +76,8 @@ public final class TextJobExtractor {
         jobs.forEach(job -> job.requirements().addAll(ids(reply.shared())));
         // 只有一个岗位时，没有选中的要求必然属于它
         if (items.size() == 1 && jobs.size() == 1) {
-            IntStream.range(0, segments.size()).filter(this::isRequirement).forEach(jobs.getFirst().requirements()::add);
+            IntStream.range(0, segments.size()).filter(this::isRequirement)
+                    .forEach(jobs.getFirst().requirements()::add);
         }
 
         Set<Integer> uncertain = findUncertain(jobs);
@@ -112,7 +113,8 @@ public final class TextJobExtractor {
             }
             boolean forAll = isForAll(i, jobs);
             boolean detached = i > lastTitle
-                    && BLANK_LINE.matcher(text.substring(segments.get(ownerStart).end(), segments.get(i).start())).find();
+                    && BLANK_LINE.matcher(
+                            text.substring(segments.get(ownerStart).end(), segments.get(i).start())).find();
             if (assigned.equals(all)) {
                 // 夹在某个岗位中间、又没有写明适用于全部岗位的要求，可能是误当成了共用要求
                 if (!forAll && !detached && !owners.isEmpty()) {

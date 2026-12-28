@@ -78,6 +78,14 @@ final class WorkRightsChecker {
     /** 核对一个条件；值或 required 与代码的判断不一致时返回 null。 */
     static Condition check(String value, boolean required, String evidence, String source) {
         String fragment = normalize(evidence).strip();
+        List<String> parts = sentences(evidence).map(String::strip).filter(part -> !part.isEmpty()).toList();
+        if (parts.size() > 1) {
+            // 片段跨越多句时，必须是原文中连续的文字，且每句的要求都相同
+            boolean agrees = compact(normalize(source)).contains(compact(fragment))
+                    && parts.stream().allMatch(part -> check(value, required, part, source) != null);
+            return agrees ? new Condition(Condition.WORK_RIGHTS, value.strip(), required, false, evidence.strip())
+                    : null;
+        }
         Requirement own = classify(fragment);
         if (own == null || !own.value().equals(value.strip())) {
             return null;

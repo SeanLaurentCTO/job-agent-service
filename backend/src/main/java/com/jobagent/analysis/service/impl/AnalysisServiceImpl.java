@@ -253,7 +253,8 @@ public class AnalysisServiceImpl implements AnalysisService {
         JobRow job = requirements.job();
         String sourceText = requirements.sourceText();
         return new JobVO(id, job.fields().get(ParsePlan.FIELD_TITLE), job.fields().get(ParsePlan.FIELD_EMPLOYER),
-                job.fields().get(ParsePlan.FIELD_LOCATIONS), job.sheetName(), job.sheetName() == null ? null : job.rowNo(),
+                job.fields().get(ParsePlan.FIELD_LOCATIONS), job.sheetName(),
+                job.sheetName() == null ? null : job.rowNo(),
                 sourceText.isEmpty() ? null : sourceText, !interrupted && requirements.problems().isEmpty(),
                 conditions.stream().map(c -> new ConditionVO(ConditionType.of(c.type()), c.value(), c.required(),
                         c.relaxable(), c.evidence())).toList());

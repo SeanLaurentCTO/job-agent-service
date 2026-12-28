@@ -76,7 +76,8 @@ class EnglishConditionTest {
 
     @Test
     void requirementNextToPreferenceStaysRequired() {
-        assertThat(check("BACHELOR", true, "Bachelor's degree", "Bachelor's degree required, Master's degree preferred"))
+        assertThat(check("BACHELOR", true, "Bachelor's degree",
+                "Bachelor's degree required, Master's degree preferred"))
                 .satisfies(condition -> assertThat(condition.required()).isTrue());
         assertThat(check("BACHELOR", true, "Bachelor's degree", "Bachelor's degree (Master's preferred)").required())
                 .isTrue();

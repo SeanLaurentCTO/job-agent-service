@@ -35,7 +35,7 @@ class RequirementGapsTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"不招收法学专业", "法学专业除外", "除法学专业外均可报名", "非法学专业"})
+    @ValueSource(strings = {"不招收法学专业", "法学专业除外", "除法学专业外均可报名", "非法学专业", "专业不限，法学除外"})
     void excludedMajors(String text) {
         RequirementGaps.Reviewed reviewed = RequirementGaps.review(text, majors("法学"));
         assertThat(reviewed.conditions()).isEmpty();
@@ -67,7 +67,8 @@ class RequirementGapsTest {
     void listsEveryYearOfFiniteRange(String text) {
         RequirementGaps.Reviewed reviewed = RequirementGaps.review(text, years("2025", "2027"));
         assertThat(reviewed.problems()).isEmpty();
-        assertThat(reviewed.conditions()).extracting(Condition::value).containsExactlyInAnyOrder("2025", "2026", "2027");
+        assertThat(reviewed.conditions()).extracting(Condition::value)
+                .containsExactlyInAnyOrder("2025", "2026", "2027");
         assertThat(RequirementGaps.review(text, List.of()).problems()).isNotEmpty();
     }
 

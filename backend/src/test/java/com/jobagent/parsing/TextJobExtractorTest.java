@@ -43,7 +43,8 @@ class TextJobExtractorTest {
             assertThat(job.sheetName()).isNull();
         });
         assertThat(requirements(jobs.get(0))).contains("Statistics").doesNotContain("Master");
-        assertThat(jobs.get(0).fields()).containsEntry("employer", "Acme Demo Labs").containsEntry("locations", "Brisbane");
+        assertThat(jobs.get(0).fields()).containsEntry("employer", "Acme Demo Labs")
+                .containsEntry("locations", "Brisbane");
     }
 
     @Test
@@ -106,7 +107,8 @@ class TextJobExtractorTest {
 
     @Test
     void handlesSpecialCharacters() {
-        String text = "C++ & C# Dev 🚀 <b>(R&D)</b>\u2028Location: São Paulo\tBrazil\n\"Bachelor’s\" degree \\d+ $1 required";
+        String text = "C++ & C# Dev 🚀 <b>(R&D)</b>"
+                + "\u2028Location: São Paulo\tBrazil\n\"Bachelor’s\" degree \\d+ $1 required";
         JobRow job = extract(text, List.of(), new Item("C++ & C# Dev 🚀 <b>(R&D)</b>", null, "São Paulo Brazil",
                 List.of(3))).jobs().getFirst();
         assertThat(job.fields()).containsEntry("title", "C++ & C# Dev 🚀 <b>(R&D)</b>")

@@ -42,7 +42,8 @@ public class AnalysisStore {
                     .ifPresent(oldest -> analyses.remove(oldest.id()));
         }
         String id = UUID.randomUUID().toString();
-        analyses.put(id, new Analysis(id, sourceType, sourceName, AnalysisStage.FINDING_JOBS, clock.instant(), null, null));
+        analyses.put(id, new Analysis(id, sourceType, sourceName,
+                AnalysisStage.FINDING_JOBS, clock.instant(), null, null));
         return id;
     }
 

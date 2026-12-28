@@ -115,4 +115,17 @@ class WorkRightsCheckerTest {
     private static Condition check(String value, boolean required, String evidence, String source) {
         return ConditionChecker.check(Condition.WORK_RIGHTS, value, required, evidence, source);
     }
+
+    @Test
+    void acceptsEvidenceAcrossSentencesOnlyWhenTheyAgree() {
+        String agree = "Applicants must have full working rights in Australia. Visa sponsorship is not available.";
+        assertThat(ConditionChecker.check(Condition.WORK_RIGHTS, "NO_SPONSORSHIP", true, agree,
+                "Req\n- " + agree + "\nOther"))
+                .isNotNull();
+        String differ = "Must be an Australian citizen. Visa sponsorship is not available.";
+        assertThat(WorkRightsChecker.check("NO_SPONSORSHIP", true, differ, differ)).isNull();
+        assertThat(WorkRightsChecker.check("CITIZEN", true, differ, differ)).isNull();
+        // 两句都在原文中，但并不相邻
+        assertThat(WorkRightsChecker.check("NO_SPONSORSHIP", true, agree, agree.replace(". ", ". Join us. "))).isNull();
+    }
 }

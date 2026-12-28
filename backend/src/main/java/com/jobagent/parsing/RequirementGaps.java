@@ -42,7 +42,8 @@ final class RequirementGaps {
     private static final String LEVEL = "(?:(?<d>博士研究生|博士|\\bph\\.? ?d\\b|\\bdoctora(?:te|l)\\b)"
             + "|(?<a>专科|大专|\\bassociate(?:'s|s)? degree\\b)"
             + "|(?<b>本科|学士|\\bbachelor(?:'s|s)?\\b|\\bundergraduates?\\b|\\bb\\.?(?:sc|eng|com)\\b)"
-            + "|(?<m>硕士|研究生|\\bpost-?graduates?\\b|\\bm\\.?sc\\b|(?<!scrum )\\bmaster'?s?\\b(?= ?(?:[:(]|degree|in\\b|or\\b"
+            + "|(?<m>硕士|研究生|\\bpost-?graduates?\\b|\\bm\\.?sc\\b"
+            + "|(?<!scrum )\\bmaster'?s?\\b(?= ?(?:[:(]|degree|in\\b|or\\b"
             + "|of\\b|level|students?|graduates?|applicants?|candidates?|must|majors?))))";
     private static final Pattern LEVEL_PATTERN = Pattern.compile(LEVEL);
     private static final Pattern LEVEL_LABEL = Pattern.compile(LEVEL + "[^,;。\\n:]{0,8}:");
@@ -61,12 +62,18 @@ final class RequirementGaps {
     private static final Pattern MAJOR_WORDS = Pattern.compile(
             "专业|\\b(majors?|degrees?|graduates?|students?|disciplines?|fields? of study)\\b");
 
+    private static final Pattern ANY_MAJOR = Pattern.compile("专业不限|不限专业|(所有|任何|各)专业"
+            + "|\\b(any|all) (\\w+ )?(majors?|degrees?|disciplines?|fields?|backgrounds?)\\b");
+
     private static final Pattern SENTENCE_END = Pattern.compile("[;。\\n]|(?<!\\b[a-z])\\.(?=\\s|$)");
-    private static final Pattern GRADUATION = Pattern.compile("毕业|\\d届|graduat(ed|ing|ion)\\b|\\bclass of\\b|\\bcohort\\b"
-            + "|\\bgraduates? (from|in|of|between|by|before|after|since|no|within)\\b|\\d graduates?\\b"
+    private static final Pattern GRADUATION =
+            Pattern.compile("毕业|\\d届|graduat(ed|ing|ion)\\b|\\bclass of\\b|\\bcohort\\b"
+            + "|\\bgraduates? (from|in|of|between|by|before|after|since|no|within)\\b"
+            + "|\\d\\+?( (or|and) \\w+)? graduates?\\b"
             + "|\\b(complet|finish)\\w* .{0,30}(degree|stud)");
     private static final String TO = "\\s?(?:-|–|—|~|至|到|to|through)\\s?";
-    private static final Pattern RANGE = Pattern.compile("(?<!\\d)(20\\d\\d) ?(?:年|届)?(?:毕业)?" + TO + "(20\\d\\d)(?!\\d)"
+    private static final Pattern RANGE = Pattern.compile(
+            "(?<!\\d)(20\\d\\d) ?(?:年|届)?(?:毕业)?" + TO + "(20\\d\\d)(?!\\d)"
             + "|\\bbetween (20\\d\\d) and (20\\d\\d)(?!\\d)|(?<!\\d)(\\d\\d)届?" + TO + "(\\d\\d)届");
     private static final Pattern EXACT_CLASS = Pattern.compile("(?<!\\d)(?:20)?(\\d\\d)届(?!" + TO + "|及|或以|以|之|前|后|起)");
 
@@ -93,9 +100,11 @@ final class RequirementGaps {
                     + "|\\b" + COUNT + " ?(\\+|plus|or more)? ?(years?|yrs?)\\b[^.;\\n]{0,40}\\bexperience"
                     + "|\\bexperience\\b[^.;\\n]{0,20}\\b" + COUNT + " ?\\+? ?(years|yrs)\\b"),
             Condition.MAX_AGE, Pattern.compile("\\d+(\\(含\\))?周?岁|年龄[^,;。\\n]{0,8}\\d"
-                    + "|\\b(under|below|over) (the age of )?\\d+ years (old|of age)\\b|\\bage limit\\b|\\bmaximum age\\b"),
+                    + "|\\b(under|below|over) (the age of )?\\d+ years (old|of age)\\b"
+                    + "|\\bage limit\\b|\\bmaximum age\\b"),
             Condition.MAJORS, Pattern.compile("(相关|相近|等|类)专业|专业(要求)?:(?!无|[^,;。\\n]{0,6}不限)"
-                    + "|\\b(degree|major(ing|ed)?|bachelor'?s?|master'?s?|ph\\.?d|diploma) in (?!any\\b|progress\\b)"));
+                    + "|\\b(degree|major(ing|ed)?|bachelor'?s?|master'?s?|ph\\.?d|diploma) in (?!any\\b|progress\\b)"
+                    + "|(?<!\\b(any|all) )\\bmajors\\b"));
     private static final Pattern CERTIFICATE = Pattern.compile("证书|职称|资格证|执业资格|党员"
             + "|\\b(certifications?|certificates?|certified|licen[cs]ed?|chartered|registration)\\b");
     private static final Pattern PREFERENCE = Pattern.compile("优先|优选|加分|为佳|者佳");
@@ -108,7 +117,8 @@ final class RequirementGaps {
         String text = normalize(source);
         return LEVEL_PATTERN.matcher(text).find() || GRADUATION.matcher(text).find()
                 || CERTIFICATE.matcher(text).find() || WorkRightsChecker.mentions(source)
-                || STATED.values().stream().anyMatch(pattern -> pattern.matcher(text).find());
+                || STATED.values().stream().anyMatch(pattern -> pattern.matcher(text).find())
+                || !review(source, List.of()).problems().isEmpty();
     }
 
     /** 原文写明、但没有拆成条件的必须要求。优先条件漏拆不影响结论，不检查。 */
@@ -127,7 +137,8 @@ final class RequirementGaps {
                 .mapToInt(condition -> EDUCATION_VALUES.indexOf(condition.value()) + 1).max().orElse(0);
         // 同一句提到多个学历时，最低的一个才是要求；“硕士需 1 年经验”说的是年限，不是更高的学历要求
         if (sentences.stream()
-                .filter(sentence -> highest == 0 || !STATED.get(Condition.EXPERIENCE).matcher(sentence).find()).map(sentence -> levels(LEVEL_PATTERN, sentence)).filter(levels -> !levels.isEmpty())
+                .filter(sentence -> highest == 0 || !STATED.get(Condition.EXPERIENCE).matcher(sentence).find())
+                .map(sentence -> levels(LEVEL_PATTERN, sentence)).filter(levels -> !levels.isEmpty())
                 .anyMatch(levels -> Collections.min(levels) > highest)) {
             problems.add("原文写明的学历没有拆成条件，或高于已拆出的学历");
         }
@@ -199,7 +210,10 @@ final class RequirementGaps {
                 .map(result -> result.group(1)).toList();
         boolean removed = conditions.removeIf(condition -> Condition.MAJORS.equals(condition.type())
                 && excluded.stream().anyMatch(part -> wordPattern(condition.value()).matcher(part).find()));
-        return removed || excluded.stream().anyMatch(part -> MAJOR_WORDS.matcher(part).find());
+        return removed || excluded.stream().anyMatch(part -> MAJOR_WORDS.matcher(part).find())
+                // “专业不限，法学除外”：排除的部分没有写“专业”，要看整句
+                || SENTENCE_END.splitAsStream(text).filter(sentence -> ANY_MAJOR.matcher(sentence).find())
+                        .anyMatch(sentence -> EXCLUSIONS.stream().anyMatch(p -> p.matcher(sentence).find()));
     }
 
     private static void reviewGraduation(String text, List<Condition> conditions, List<String> problems) {
@@ -236,7 +250,8 @@ final class RequirementGaps {
             }
             Condition first = stated.getFirst();
             range.stream().filter(year -> stated.stream().noneMatch(c -> c.value().equals(year)))
-                    .map(year -> new Condition(first.type(), year, first.required(), first.relaxable(), first.evidence()))
+                    .map(year -> new Condition(first.type(), year, first.required(),
+                            first.relaxable(), first.evidence()))
                     .forEach(conditions::add);
         }
     }

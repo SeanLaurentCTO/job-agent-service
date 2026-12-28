@@ -1,0 +1,18 @@
+Graduate Software Engineer
+Example Robotics Pty Ltd (fictional company)
+Location: Brisbane, QLD
+
+About the role
+You will build and test the software that runs our warehouse robots.
+
+Requirements
+- Bachelor's degree in Computer Science or Software Engineering
+- Graduating in 2026 or 2027
+- Applicants must have full working rights in Australia. Visa sponsorship is not available.
+
+Nice to have
+- Master's degree
+- AWS certification
+
+Benefits
+Flexible hours and a yearly learning budget.
