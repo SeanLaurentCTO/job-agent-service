@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import type { UiError } from '../composables/useAnalysisFlow'
-import { VERDICT_META } from '../constants/labels'
+import { getErrorPresentation, VERDICT_META } from '../constants/labels'
 import type { AnalysisResponse, JobMatchResult, Verdict } from '../types/api'
 import JobResultCard from './JobResultCard.vue'
 
@@ -16,6 +16,7 @@ const props = defineProps<{
 
 const activeFilter = ref<FilterOption>('ALL')
 const expandedIds = ref<Set<string>>(new Set())
+const lastAutoExpandedAnalysisId = ref<string | null>(null)
 
 const matchMap = computed(() => {
   const map = new Map<string, JobMatchResult>()
@@ -25,14 +26,59 @@ const matchMap = computed(() => {
   return map
 })
 
+const matchErrorPresentation = computed(() => {
+  if (!props.matchError) return null
+  const base = getErrorPresentation(
+    props.matchError.code,
+    props.matchError.message,
+  )
+  switch (props.matchError.code) {
+    case 'ANALYSIS_NOT_FOUND':
+      return {
+        ...base,
+        actionHint:
+          'Your profile details in Step 2 are kept. Return to Step 1 and submit your job posting again to run a new analysis.',
+      }
+    case 'ANALYSIS_NOT_READY':
+      return {
+        ...base,
+        actionHint:
+          'Your profile details in Step 2 are kept. Wait for the analysis to finish or submit your job posting again in Step 1.',
+      }
+    case 'INVALID_REQUEST':
+      return {
+        ...base,
+        actionHint:
+          'Your profile details in Step 2 are kept. Review your entered profile values and try again.',
+      }
+    case 'NETWORK_ERROR':
+    case 'INTERNAL_ERROR':
+      return {
+        ...base,
+        actionHint:
+          'Your profile details in Step 2 are kept. Make sure the backend server is running and try checking eligibility again.',
+      }
+    default:
+      return base
+  }
+})
+
 watch(
-  () => props.analysis?.id,
-  () => {
-    activeFilter.value = 'ALL'
-    expandedIds.value = new Set()
-    const firstJob = props.analysis?.jobs[0]
-    if (firstJob) {
-      expandedIds.value.add(firstJob.id)
+  [() => props.analysis?.id, () => props.analysis?.status],
+  ([id, status], [prevId]) => {
+    if (id !== prevId) {
+      activeFilter.value = 'ALL'
+      expandedIds.value = new Set()
+      lastAutoExpandedAnalysisId.value = null
+    }
+    if (
+      id &&
+      status === 'COMPLETED' &&
+      lastAutoExpandedAnalysisId.value !== id
+    ) {
+      lastAutoExpandedAnalysisId.value = id
+      const firstJob = props.analysis?.jobs[0]
+      expandedIds.value = firstJob ? new Set([firstJob.id]) : new Set()
     }
   },
   { immediate: true },
@@ -131,12 +177,17 @@ function collapseAll() {
     </div>
 
     <!-- Match API Error -->
-    <div v-if="props.matchError" class="status-card status-error" role="alert">
+    <div
+      v-if="props.matchError && matchErrorPresentation"
+      class="status-card status-error"
+      role="alert"
+    >
       <div class="status-text">
         <h3 class="status-title">
-          <span aria-hidden="true">✕</span> Could not compute eligibility
+          <span aria-hidden="true">✕</span> {{ matchErrorPresentation.title }}
         </h3>
-        <p class="status-desc">{{ props.matchError.message }}</p>
+        <p class="status-desc">{{ matchErrorPresentation.message }}</p>
+        <p class="status-action-hint">{{ matchErrorPresentation.actionHint }}</p>
         <p class="error-code-line">
           Error code: <code>{{ props.matchError.code }}</code>
         </p>

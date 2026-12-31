@@ -395,6 +395,26 @@ code {
   border-radius: var(--radius-sm);
 }
 
+.extra-fields-notice {
+  margin: 0;
+  font-size: 0.85rem;
+  color: #1e3a8a;
+  background: var(--accent-soft);
+  border: 1px solid #bfdbfe;
+  padding: 0.55rem 0.75rem;
+  border-radius: var(--radius-sm);
+}
+
+.extra-profile-section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+  padding: 0.85rem;
+  background: var(--bg-subtle);
+  border: 1px solid #bfdbfe;
+  border-radius: var(--radius-md);
+}
+
 /* Dropzone */
 .dropzone {
   border: 2px dashed var(--border-strong);

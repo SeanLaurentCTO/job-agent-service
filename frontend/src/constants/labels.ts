@@ -219,22 +219,48 @@ export const CHECK_RESULT_META: Record<
   },
 }
 
+export const PROFILE_FIELD_NAMES: Partial<Record<ConditionType, string>> = {
+  EDUCATION: 'Highest education',
+  MAJOR: 'Major / Field of study',
+  GRADUATION_YEAR: 'Graduation year',
+  WORK_RIGHTS: 'Work rights',
+  MAX_AGE: 'Age',
+  EXPERIENCE: 'Relevant work experience',
+}
+
 export const MISSING_INFO_META: Record<
   MissingInfoSource,
   { badge: string; guidance: string }
 > = {
   PROFILE: {
     badge: 'Missing: your profile',
-    guidance: 'Add this field to your profile above and re-check eligibility.',
+    guidance: 'Add this field in Step 2 (Your background) above and re-check eligibility.',
   },
   POSTING: {
     badge: 'Missing: posting clarity',
     guidance:
-      'The job posting wording is ambiguous, lists another major name, or allows exceptions. Confirm directly with the employer.',
+      'The job posting wording is ambiguous, names a different major, or leaves room for exceptions. Check the original posting text below and confirm with the employer.',
   },
   NOT_ASKED: {
-    badge: 'Missing: not asked by CanIApply',
+    badge: 'Missing: not collected by CanIApply',
     guidance:
-      'CanIApply does not collect this information. Check this requirement yourself against the original text.',
+      'CanIApply does not collect this information. Check this requirement yourself against the original text below.',
   },
+}
+
+export function getMissingInfoGuidance(
+  source: MissingInfoSource,
+  conditionType: ConditionType,
+): { badge: string; guidance: string } {
+  const meta = MISSING_INFO_META[source]
+  if (source === 'PROFILE') {
+    const fieldName = PROFILE_FIELD_NAMES[conditionType]
+    if (fieldName) {
+      return {
+        badge: meta.badge,
+        guidance: `Fill in "${fieldName}" in Step 2 (Your background) above and re-check eligibility.`,
+      }
+    }
+  }
+  return meta
 }

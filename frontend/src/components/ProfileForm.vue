@@ -2,8 +2,12 @@
 import { computed, ref, watch } from 'vue'
 import { EDUCATION_OPTIONS, WORK_RIGHTS_OPTIONS } from '../constants/labels'
 import {
+  MAX_AGE,
+  MAX_EXPERIENCE_YEARS,
   MAX_GRADUATION_YEAR,
   MAX_MAJOR_LENGTH,
+  MIN_AGE,
+  MIN_EXPERIENCE_YEARS,
   MIN_GRADUATION_YEAR,
   type EducationLevel,
   type MatchProfile,
@@ -15,6 +19,8 @@ const props = defineProps<{
   canMatch: boolean
   isMatching: boolean
   dirty: boolean
+  showAge: boolean
+  showExperience: boolean
 }>()
 
 const emit = defineEmits<{
@@ -27,8 +33,19 @@ const yearInput = ref(
     ? String(props.modelValue.graduationYear)
     : '',
 )
+const ageInput = ref(
+  props.modelValue.age !== null ? String(props.modelValue.age) : '',
+)
+const experienceInput = ref(
+  props.modelValue.experienceYears !== null
+    ? String(props.modelValue.experienceYears)
+    : '',
+)
+
 const yearError = ref<string | null>(null)
 const majorError = ref<string | null>(null)
+const ageError = ref<string | null>(null)
+const experienceError = ref<string | null>(null)
 
 watch(
   () => props.modelValue.graduationYear,
@@ -40,12 +57,68 @@ watch(
   },
 )
 
+watch(
+  () => props.modelValue.age,
+  (val) => {
+    const next = val !== null ? String(val) : ''
+    if (next !== ageInput.value && ageError.value === null) {
+      ageInput.value = next
+    }
+  },
+)
+
+watch(
+  () => props.modelValue.experienceYears,
+  (val) => {
+    const next = val !== null ? String(val) : ''
+    if (next !== experienceInput.value && experienceError.value === null) {
+      experienceInput.value = next
+    }
+  },
+)
+
+const hasExtraFields = computed(() => props.showAge || props.showExperience)
+
+const extraFieldsNotice = computed(() => {
+  if (props.showAge && props.showExperience) {
+    return 'These postings also require age and relevant work experience. Fill in the additional fields below to check eligibility.'
+  }
+  if (props.showAge) {
+    return 'At least one posting requires an age check. Fill in your age below to check this requirement.'
+  }
+  if (props.showExperience) {
+    return 'At least one posting requires relevant work experience. Fill in your completed full years below to check this requirement.'
+  }
+  return ''
+})
+
+const effectiveAgeError = computed(() =>
+  props.showAge ? ageError.value : null,
+)
+const effectiveExperienceError = computed(() =>
+  props.showExperience ? experienceError.value : null,
+)
+
+const hasValidationError = computed(
+  () =>
+    !!yearError.value ||
+    !!majorError.value ||
+    !!effectiveAgeError.value ||
+    !!effectiveExperienceError.value,
+)
+
 const hasAnyValue = computed(
   () =>
     props.modelValue.education !== null ||
-    (props.modelValue.major !== null && props.modelValue.major.trim().length > 0) ||
+    (props.modelValue.major !== null &&
+      props.modelValue.major.trim().length > 0) ||
     yearInput.value.trim().length > 0 ||
-    props.modelValue.workRights !== null,
+    props.modelValue.workRights !== null ||
+    (props.showAge &&
+      (ageInput.value.trim().length > 0 || props.modelValue.age !== null)) ||
+    (props.showExperience &&
+      (experienceInput.value.trim().length > 0 ||
+        props.modelValue.experienceYears !== null)),
 )
 
 function updateEducation(event: Event) {
@@ -104,8 +177,66 @@ function updateWorkRights(event: Event) {
   })
 }
 
+function updateAge(event: Event) {
+  const raw = (event.target as HTMLInputElement).value.trim()
+  ageInput.value = raw
+  if (raw === '') {
+    ageError.value = null
+    emit('update:modelValue', {
+      ...props.modelValue,
+      age: null,
+    })
+    return
+  }
+  if (!/^\d+$/.test(raw)) {
+    ageError.value = `Enter a whole number between ${MIN_AGE} and ${MAX_AGE}.`
+    return
+  }
+  const num = Number(raw)
+  if (!Number.isSafeInteger(num) || num < MIN_AGE || num > MAX_AGE) {
+    ageError.value = `Age must be a whole number between ${MIN_AGE} and ${MAX_AGE}.`
+    return
+  }
+  ageError.value = null
+  emit('update:modelValue', {
+    ...props.modelValue,
+    age: num,
+  })
+}
+
+function updateExperienceYears(event: Event) {
+  const raw = (event.target as HTMLInputElement).value.trim()
+  experienceInput.value = raw
+  if (raw === '') {
+    experienceError.value = null
+    emit('update:modelValue', {
+      ...props.modelValue,
+      experienceYears: null,
+    })
+    return
+  }
+  if (!/^\d+$/.test(raw)) {
+    experienceError.value = `Enter a whole number between ${MIN_EXPERIENCE_YEARS} and ${MAX_EXPERIENCE_YEARS}.`
+    return
+  }
+  const num = Number(raw)
+  if (
+    !Number.isSafeInteger(num) ||
+    num < MIN_EXPERIENCE_YEARS ||
+    num > MAX_EXPERIENCE_YEARS
+  ) {
+    experienceError.value = `Work experience must be a whole number between ${MIN_EXPERIENCE_YEARS} and ${MAX_EXPERIENCE_YEARS}.`
+    return
+  }
+  experienceError.value = null
+  emit('update:modelValue', {
+    ...props.modelValue,
+    experienceYears: num,
+  })
+}
+
 function handleSubmit() {
-  if (yearError.value || majorError.value) {
+  if (hasValidationError.value) {
     return
   }
   emit('checkEligibility')
@@ -113,13 +244,19 @@ function handleSubmit() {
 
 function clearProfile() {
   yearInput.value = ''
+  ageInput.value = ''
+  experienceInput.value = ''
   yearError.value = null
   majorError.value = null
+  ageError.value = null
+  experienceError.value = null
   emit('update:modelValue', {
     education: null,
     major: null,
     graduationYear: null,
     workRights: null,
+    age: null,
+    experienceYears: null,
   })
 }
 </script>
@@ -228,11 +365,73 @@ function clearProfile() {
         </p>
       </div>
 
+      <!-- Always-mounted polite live region announces job-specific fields to screen readers without stealing focus -->
+      <span
+        class="sr-only-input"
+        role="status"
+        aria-live="polite"
+        aria-atomic="true"
+      >
+        {{ extraFieldsNotice }}
+      </span>
+
+      <div v-if="hasExtraFields" class="extra-profile-section">
+        <p class="extra-fields-notice">
+          <span aria-hidden="true">ℹ</span> {{ extraFieldsNotice }}
+        </p>
+
+        <div v-if="props.showAge" class="form-field">
+          <label for="profile-age" class="field-label">
+            Age
+          </label>
+          <input
+            id="profile-age"
+            type="text"
+            inputmode="numeric"
+            class="text-input"
+            :class="{ 'input-error': !!effectiveAgeError }"
+            :value="ageInput"
+            placeholder="e.g. 24"
+            aria-describedby="profile-age-hint"
+            @input="updateAge"
+          />
+          <p id="profile-age-hint" class="field-hint">
+            Completed age in whole years ({{ MIN_AGE }}–{{ MAX_AGE }}). Leave blank if you prefer not to check age.
+          </p>
+          <p v-if="effectiveAgeError" class="field-error" role="alert">
+            <span aria-hidden="true">⚠</span> {{ effectiveAgeError }}
+          </p>
+        </div>
+
+        <div v-if="props.showExperience" class="form-field">
+          <label for="profile-experience" class="field-label">
+            Relevant work experience (years)
+          </label>
+          <input
+            id="profile-experience"
+            type="text"
+            inputmode="numeric"
+            class="text-input"
+            :class="{ 'input-error': !!effectiveExperienceError }"
+            :value="experienceInput"
+            placeholder="e.g. 0 or 2"
+            aria-describedby="profile-experience-hint"
+            @input="updateExperienceYears"
+          />
+          <p id="profile-experience-hint" class="field-hint">
+            Completed full years of experience relevant to the target role ({{ MIN_EXPERIENCE_YEARS }}–{{ MAX_EXPERIENCE_YEARS }}). Enter <strong>0</strong> if you have under one full year (0 is a valid value).
+          </p>
+          <p v-if="effectiveExperienceError" class="field-error" role="alert">
+            <span aria-hidden="true">⚠</span> {{ effectiveExperienceError }}
+          </p>
+        </div>
+      </div>
+
       <div class="panel-actions">
         <button
           type="submit"
           class="btn btn-primary"
-          :disabled="!props.canMatch || props.isMatching || !!yearError || !!majorError"
+          :disabled="!props.canMatch || props.isMatching || hasValidationError"
         >
           {{
             props.isMatching

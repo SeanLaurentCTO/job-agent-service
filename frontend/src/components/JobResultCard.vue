@@ -3,7 +3,7 @@ import { computed } from 'vue'
 import {
   CHECK_RESULT_META,
   CONDITION_TYPE_LABELS,
-  MISSING_INFO_META,
+  getMissingInfoGuidance,
   VERDICT_META,
 } from '../constants/labels'
 import type { AnalyzedJob, JobMatchResult } from '../types/api'
@@ -120,10 +120,10 @@ const locationMeta = computed(() => {
             class="missing-info-box"
           >
             <span class="missing-info-tag">
-              {{ MISSING_INFO_META[check.missingInfo].badge }}
+              {{ getMissingInfoGuidance(check.missingInfo, check.type).badge }}
             </span>
             <span class="missing-info-text">
-              {{ MISSING_INFO_META[check.missingInfo].guidance }}
+              {{ getMissingInfoGuidance(check.missingInfo, check.type).guidance }}
             </span>
           </div>
 

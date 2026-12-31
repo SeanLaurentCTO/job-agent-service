@@ -1,6 +1,6 @@
 /**
  * API contract types for CanIApply.
- * Strictly aligned with progress-books/接口约定.md (v1, 2026-12-28).
+ * Strictly aligned with progress-books/接口约定.md (v2, 2026-12-31).
  */
 
 export const MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024 // 10 MB
@@ -8,6 +8,10 @@ export const MAX_TEXT_LENGTH = 20_000
 export const MAX_MAJOR_LENGTH = 100
 export const MIN_GRADUATION_YEAR = 1950
 export const MAX_GRADUATION_YEAR = 2100
+export const MIN_AGE = 14
+export const MAX_AGE = 100
+export const MIN_EXPERIENCE_YEARS = 0
+export const MAX_EXPERIENCE_YEARS = 60
 export const POLL_INTERVAL_MS = 2_000
 
 export type ApiErrorCode =
@@ -103,6 +107,8 @@ export interface MatchProfile {
   major: string | null
   graduationYear: number | null
   workRights: ProfileWorkRights | null
+  age: number | null
+  experienceYears: number | null
 }
 
 export type Verdict = 'ELIGIBLE' | 'NOT_ELIGIBLE' | 'UNCLEAR'

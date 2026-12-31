@@ -13,25 +13,38 @@ const profile = ref<MatchProfile>({
   major: null,
   graduationYear: null,
   workRights: null,
+  age: null,
+  experienceYears: null,
 })
 
 const lastMatchedSnapshot = ref<string | null>(null)
 
-function serializeProfile(value: MatchProfile): string {
+function serializeProfile(
+  value: MatchProfile,
+  includeAge: boolean,
+  includeExperience: boolean,
+): string {
   return JSON.stringify({
     education: value.education,
     major: value.major?.trim() || null,
     graduationYear: value.graduationYear,
     workRights: value.workRights,
+    age: includeAge ? value.age : null,
+    experienceYears: includeExperience ? value.experienceYears : null,
   })
 }
 
-function getNormalizedProfile(): MatchProfile {
+function getNormalizedProfile(
+  includeAge: boolean,
+  includeExperience: boolean,
+): MatchProfile {
   return {
     education: profile.value.education,
     major: profile.value.major?.trim() || null,
     graduationYear: profile.value.graduationYear,
     workRights: profile.value.workRights,
+    age: includeAge ? profile.value.age : null,
+    experienceYears: includeExperience ? profile.value.experienceYears : null,
   }
 }
 
@@ -51,8 +64,12 @@ const {
   resumePolling,
   cancelAnalysis,
 } = useAnalysisFlow(() => {
-  const normalized = getNormalizedProfile()
-  lastMatchedSnapshot.value = serializeProfile(normalized)
+  const normalized = getNormalizedProfile(showAge.value, showExperience.value)
+  lastMatchedSnapshot.value = serializeProfile(
+    normalized,
+    showAge.value,
+    showExperience.value,
+  )
   return normalized
 })
 
@@ -63,19 +80,42 @@ const canMatch = computed(
     analysis.value.status === 'COMPLETED' &&
     analysis.value.jobs.length > 0,
 )
+const showAge = computed(
+  () =>
+    analysis.value !== null &&
+    analysis.value.status === 'COMPLETED' &&
+    analysis.value.jobs.some((job) =>
+      job.conditions.some((c) => c.type === 'MAX_AGE' && c.required),
+    ),
+)
+const showExperience = computed(
+  () =>
+    analysis.value !== null &&
+    analysis.value.status === 'COMPLETED' &&
+    analysis.value.jobs.some((job) =>
+      job.conditions.some((c) => c.type === 'EXPERIENCE' && c.required),
+    ),
+)
 const isProfileDirty = computed(() => {
   if (!canMatch.value || lastMatchedSnapshot.value === null) {
     return false
   }
-  return serializeProfile(profile.value) !== lastMatchedSnapshot.value
+  return (
+    serializeProfile(profile.value, showAge.value, showExperience.value) !==
+    lastMatchedSnapshot.value
+  )
 })
 
 async function handleCheckEligibility() {
   if (!canMatch.value) return
-  const normalized = getNormalizedProfile()
+  const normalized = getNormalizedProfile(showAge.value, showExperience.value)
   const ok = await runMatch(normalized)
   if (ok) {
-    lastMatchedSnapshot.value = serializeProfile(normalized)
+    lastMatchedSnapshot.value = serializeProfile(
+      normalized,
+      showAge.value,
+      showExperience.value,
+    )
   }
 }
 
@@ -137,6 +177,8 @@ function handleInputModeChange() {
           :can-match="canMatch"
           :is-matching="isMatching"
           :dirty="isProfileDirty"
+          :show-age="showAge"
+          :show-experience="showExperience"
           @check-eligibility="handleCheckEligibility"
         />
       </div>

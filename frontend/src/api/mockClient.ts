@@ -1,7 +1,11 @@
 import {
+  MAX_AGE,
+  MAX_EXPERIENCE_YEARS,
   MAX_FILE_SIZE_BYTES,
   MAX_MAJOR_LENGTH,
   MAX_TEXT_LENGTH,
+  MIN_AGE,
+  MIN_EXPERIENCE_YEARS,
   MIN_GRADUATION_YEAR,
   MAX_GRADUATION_YEAR,
   type AnalysisResponse,
@@ -607,6 +611,150 @@ function evaluateCoreCheck(
       }
 }
 
+function evaluateExtraCheck(
+  type: ConditionType,
+  requiredExtras: JobCondition[],
+  profile: MatchProfile,
+): RequirementCheck {
+  const evidence = uniqueEvidence(requiredExtras)
+  const isRelaxable = requiredExtras.some((c) => c.relaxable)
+  const distinctValues = [...new Set(requiredExtras.map((c) => c.value))]
+
+  if (type === 'MAX_AGE') {
+    if (distinctValues.length > 1) {
+      return {
+        type,
+        result: 'UNCLEAR',
+        reason: 'Multiple different age limits were listed in the posting.',
+        missingInfo: 'POSTING',
+        evidence,
+      }
+    }
+    if (profile.age === null || profile.age === undefined) {
+      return {
+        type,
+        result: 'UNCLEAR',
+        reason: 'Add your age to check this requirement.',
+        missingInfo: 'PROFILE',
+        evidence,
+      }
+    }
+    const maxAge = Number(distinctValues[0])
+    if (!Number.isFinite(maxAge)) {
+      return {
+        type,
+        result: 'UNCLEAR',
+        reason: 'The age requirement wording is not a clear number.',
+        missingInfo: 'POSTING',
+        evidence,
+      }
+    }
+    if (profile.age < maxAge) {
+      return {
+        type,
+        result: 'MET',
+        reason: `Your age (${profile.age}) is below the stated limit (${maxAge}).`,
+        missingInfo: null,
+        evidence,
+      }
+    }
+    if (profile.age === maxAge) {
+      return {
+        type,
+        result: 'UNCLEAR',
+        reason: `Your age (${profile.age}) equals the stated limit (${maxAge}). Confirm with the employer whether the limit is inclusive and how the cutoff date is calculated.`,
+        missingInfo: 'POSTING',
+        evidence,
+      }
+    }
+    if (isRelaxable) {
+      return {
+        type,
+        result: 'UNCLEAR',
+        reason: `Your age (${profile.age}) is above the stated limit (${maxAge}), though exceptions may be considered.`,
+        missingInfo: 'POSTING',
+        evidence,
+      }
+    }
+    return {
+      type,
+      result: 'NOT_MET',
+      reason: `Your age (${profile.age}) exceeds the stated limit (${maxAge}).`,
+      missingInfo: null,
+      evidence,
+    }
+  }
+
+  if (type === 'EXPERIENCE') {
+    if (distinctValues.length > 1) {
+      return {
+        type,
+        result: 'UNCLEAR',
+        reason:
+          'Multiple different work experience minimums were listed in the posting.',
+        missingInfo: 'POSTING',
+        evidence,
+      }
+    }
+    if (
+      profile.experienceYears === null ||
+      profile.experienceYears === undefined
+    ) {
+      return {
+        type,
+        result: 'UNCLEAR',
+        reason: 'Add your work experience to check this requirement.',
+        missingInfo: 'PROFILE',
+        evidence,
+      }
+    }
+    const minYears = Number(distinctValues[0])
+    if (!Number.isFinite(minYears)) {
+      return {
+        type,
+        result: 'UNCLEAR',
+        reason: 'The work experience requirement is not a clear number of years.',
+        missingInfo: 'POSTING',
+        evidence,
+      }
+    }
+    if (profile.experienceYears >= minYears) {
+      return {
+        type,
+        result: 'MET',
+        reason: `Your years of experience (${profile.experienceYears}) meet the minimum (${minYears}+ years). Please verify that your experience is relevant to this role.`,
+        missingInfo: null,
+        evidence,
+      }
+    }
+    if (isRelaxable) {
+      return {
+        type,
+        result: 'UNCLEAR',
+        reason: `Your experience (${profile.experienceYears} years) is below the stated ${minYears}+ years, though exceptions may be considered.`,
+        missingInfo: 'POSTING',
+        evidence,
+      }
+    }
+    return {
+      type,
+      result: 'NOT_MET',
+      reason: `This role requires at least ${minYears} year${minYears === 1 ? '' : 's'} of relevant work experience.`,
+      missingInfo: null,
+      evidence,
+    }
+  }
+
+  return {
+    type,
+    result: 'UNCLEAR',
+    reason:
+      'This posting includes a mandatory requirement that CanIApply does not ask for. Please verify it manually.',
+    missingInfo: 'NOT_ASKED',
+    evidence,
+  }
+}
+
 function evaluateJob(job: AnalyzedJob, profile: MatchProfile): JobMatchResult {
   const checks: RequirementCheck[] = []
 
@@ -620,14 +768,7 @@ function evaluateJob(job: AnalyzedJob, profile: MatchProfile): JobMatchResult {
       (c) => c.type === extraType && c.required,
     )
     if (requiredExtras.length > 0) {
-      checks.push({
-        type: extraType,
-        result: 'UNCLEAR',
-        reason:
-          'This posting includes a mandatory requirement that CanIApply does not ask for. Please verify it manually.',
-        missingInfo: 'NOT_ASKED',
-        evidence: uniqueEvidence(requiredExtras),
-      })
+      checks.push(evaluateExtraCheck(extraType, requiredExtras, profile))
     }
   }
 
@@ -922,6 +1063,32 @@ export const mockApiClient: AnalysisApiClient = {
       throw new ApiRequestError(
         'INVALID_REQUEST',
         `Graduation year must be between ${MIN_GRADUATION_YEAR} and ${MAX_GRADUATION_YEAR}.`,
+        400,
+      )
+    }
+    if (
+      profile.age !== null &&
+      profile.age !== undefined &&
+      (!Number.isInteger(profile.age) ||
+        profile.age < MIN_AGE ||
+        profile.age > MAX_AGE)
+    ) {
+      throw new ApiRequestError(
+        'INVALID_REQUEST',
+        `Age must be a whole number between ${MIN_AGE} and ${MAX_AGE}.`,
+        400,
+      )
+    }
+    if (
+      profile.experienceYears !== null &&
+      profile.experienceYears !== undefined &&
+      (!Number.isInteger(profile.experienceYears) ||
+        profile.experienceYears < MIN_EXPERIENCE_YEARS ||
+        profile.experienceYears > MAX_EXPERIENCE_YEARS)
+    ) {
+      throw new ApiRequestError(
+        'INVALID_REQUEST',
+        `Work experience must be a whole number between ${MIN_EXPERIENCE_YEARS} and ${MAX_EXPERIENCE_YEARS}.`,
         400,
       )
     }

@@ -22,7 +22,7 @@ CanIApply is designed to handle both with the same checks. It is not limited to 
 ## What it does
 
 1. Upload an `.xls` or `.xlsx` job list, or paste a job posting.
-2. Enter your degree, major, graduation year and work rights. Every field is optional.
+2. Enter your degree, major, graduation year and work rights. If a job has an age limit or asks for work experience, the page asks for those too. Every field is optional.
 3. Each job is marked **Eligible**, **Not eligible** or **Unclear**.
 4. Open a job to see the reason for each check and the exact text it came from.
 
@@ -34,8 +34,8 @@ If something is missing or ambiguous, CanIApply says **Unclear** and explains wh
 |---|---|
 | Upload an Excel job list and extract jobs and requirements | Working on the page; tested with the fictional demo file |
 | Paste a job posting | Working on the page; tested with short fictional postings |
-| Eligibility check for degree, major, graduation year and work rights | Working; results page still being refined |
-| Eligibility check for age and work experience | API working; the page does not ask for them yet |
+| Eligibility check for degree, major, graduation year, work rights, age and work experience | Working on the page; rules covered by automated tests |
+| Accuracy on real job postings from start to finish | Not yet measured |
 
 ## How it works
 
@@ -80,7 +80,8 @@ To look at the page without a backend or an API key, run `npm run dev:demo` inst
 
 - Results are guidance only. Always check the official posting.
 - Majors are compared by name. A different name gives **Unclear**, even if the fields are closely related.
-- The page does not ask for your age or work experience yet, so those requirements show as **Unclear**.
+- Work experience is self-reported. You need to judge whether it is relevant to the job.
+- If a posting gives a minimum age but no maximum, the result is **Unclear** at best.
 - Certificates and political status are shown but not checked, because the app does not ask for them.
 - Unusual wording can be missed. For example, a minimum age given only as a date of birth or as "adults only" is not checked.
 - Preferred qualifications, such as "Master's preferred", are sometimes not listed. They never rule you out.
