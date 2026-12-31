@@ -57,6 +57,11 @@ final class ConditionChecker {
         if (type == null || value == null || evidence == null || !valueMatches(type, value, evidence)) {
             return null;
         }
+        // “年满 18 周岁”是下限，当成上限会把 17 岁判为满足
+        if (Condition.MAX_AGE.equals(type)
+                && AgeLimits.minimums(source).contains(Integer.valueOf(FieldParser.clean(value)))) {
+            return null;
+        }
         if (Condition.WORK_RIGHTS.equals(type)) {
             return WorkRightsChecker.check(value, required, evidence, source);
         }

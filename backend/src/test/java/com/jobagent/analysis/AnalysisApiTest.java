@@ -17,6 +17,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
@@ -79,6 +80,7 @@ class AnalysisApiTest {
     /** 第一行被跳过，会触发人工复核 */
     private static final String REVIEW_PLAN = PLAN.replace("\"columns\": {\"A\"",
             "\"skipRows\": [{\"row\": 2, \"reason\": \"x\"}], \"columns\": {\"A\"");
+    private static final String AGE_PROFILE = "{\"education\": \"BACHELOR\", \"age\": %d}";
     private static final String NO_CONDITIONS = split("");
     private static final String YEAR_2027 = split("""
             {"type": "graduateYears", "value": "2027", "required": true, "evidence": "2027届"}""");
@@ -267,6 +269,124 @@ class AnalysisApiTest {
     }
 
     @Test
+    void matchesAgeAndExperience() throws Exception {
+        model.plans = List.of(PLAN_WITHOUT_NOTES);
+        model.split = request -> """
+                {"items": [{"id": 1, "conditions": [
+                  {"type": "maxAge", "value": "35", "required": true, "evidence": "年龄35周岁以下"},
+                  {"type": "experience", "value": "3", "required": true, "evidence": "3年以上工作经验"}]}]}""";
+        String id = submit("jobs.xlsx", workbook("年龄35周岁以下；3年以上工作经验"));
+        assertThat(poll(id, null).get("jobs").get(0).get("complete").asBoolean()).isTrue();
+
+        String profile = "{\"education\": \"BACHELOR\", \"age\": %d, \"experienceYears\": %d}";
+        HttpResponse<String> response = match(id, profile.formatted(34, 3));
+        assertThat(verdict(response)).isEqualTo("ELIGIBLE");
+        JsonNode checks = JsonMapper.shared().readTree(response.body()).get("results").get(0).get("checks");
+        assertThat(checks).hasSize(6);
+        assertThat(checks.get(4)).isEqualTo(JsonMapper.shared().readTree("""
+                {"type": "EXPERIENCE", "result": "MET", "missingInfo": null, "evidence": ["3年以上工作经验"],
+                 "reason": "Your work experience meets this requirement. Please check that it is relevant to this job."}
+                """));
+        assertThat(checks.get(5)).isEqualTo(JsonMapper.shared().readTree("""
+                {"type": "MAX_AGE", "result": "MET", "missingInfo": null, "evidence": ["年龄35周岁以下"],
+                 "reason": "Your age meets this requirement."}"""));
+
+        assertThat(verdict(match(id, profile.formatted(35, 3)))).isEqualTo("UNCLEAR");
+        assertThat(verdict(match(id, profile.formatted(36, 3)))).isEqualTo("NOT_ELIGIBLE");
+        assertThat(verdict(match(id, profile.formatted(34, 2)))).isEqualTo("NOT_ELIGIBLE");
+        // 不传新字段的旧请求照常可用
+        HttpResponse<String> old = match(id, "{\"education\": \"BACHELOR\"}");
+        assertThat(old.statusCode()).isEqualTo(200);
+        assertThat(verdict(old)).isEqualTo("UNCLEAR");
+        assertThat(old.body()).contains("Your work experience and age are missing.");
+    }
+
+    @Test
+    void matchesAgeRange() throws Exception {
+        model.plans = List.of(PLAN_WITHOUT_NOTES);
+        model.split = request -> split("""
+                {"type": "maxAge", "value": "35", "required": true, "evidence": "18-35岁"}""");
+        String id = submit("jobs.xlsx", workbook("18-35岁"));
+        JsonNode job = poll(id, null).get("jobs").get(0);
+        assertThat(job.get("complete").asBoolean()).isTrue();
+        // 下限只供匹配使用，返回的字段不变
+        assertThat(job.has("minAges")).isFalse();
+        assertThat(job).hasSize(9);
+
+        assertAges(id, "UNCLEAR", "ELIGIBLE");
+        JsonNode check = JsonMapper.shared().readTree(match(id, AGE_PROFILE.formatted(17)).body())
+                .get("results").get(0).get("checks").get(4);
+        assertThat(check).isEqualTo(JsonMapper.shared().readTree("""
+                {"type": "MAX_AGE", "result": "UNCLEAR", "missingInfo": "POSTING", "evidence": ["18-35岁"],
+                 "reason": "You may be below the minimum age in this posting. Please check it yourself."}"""));
+    }
+
+    /** 下限和上限分别在岗位行、说明子表的不同单元格、岗位表标题中。 */
+    @Test
+    void readsMinimumAgeOutsideTheJob() throws Exception {
+        // 上限在通用条件中，下限在同一单元格的另一句
+        model.plans = List.of(PLAN);
+        model.split = request -> NO_CONDITIONS;
+        assertAges(submitAndPoll(workbook("无", "请如实填写", "年满18周岁；年龄35周岁以下。")), "UNCLEAR", "ELIGIBLE");
+        // 下限在另一个单元格
+        assertAges(submitAndPoll(workbook("无", "请如实填写", "年龄35周岁以下。", "须年满18周岁")),
+                "UNCLEAR", "ELIGIBLE");
+        // 有下限但读不出数字
+        assertAges(submitAndPoll(workbook("无", "请如实填写", "年龄35周岁以下。", "须达到法定工作年龄")),
+                "UNCLEAR", "UNCLEAR");
+
+        // 上限在岗位行，下限在说明子表
+        model.plans = List.of(PLAN_WITHOUT_NOTES);
+        model.split = request -> split("""
+                {"type": "maxAge", "value": "35", "required": true, "evidence": "35周岁以下"}""");
+        assertAges(submitAndPoll(workbook("35周岁以下", "报名人员须年满18周岁")), "UNCLEAR", "ELIGIBLE");
+        assertAges(submitAndPoll(workbook("35周岁以下", "请如实填写")), "ELIGIBLE", "ELIGIBLE");
+    }
+
+    @Test
+    void onlyMinimumAgeIsIncomplete() throws Exception {
+        // AI 把下限当成上限，也不会返回 MAX_AGE
+        model.plans = List.of(PLAN_WITHOUT_NOTES);
+        model.split = request -> split("""
+                {"type": "maxAge", "value": "18", "required": true, "evidence": "18周岁"}""");
+        assertOnlyMinimum(submit("jobs.xlsx", workbook("年满18周岁")));
+
+        model.split = request -> NO_CONDITIONS;
+        for (String text : List.of("年满18周岁", "18周岁以上", "年满十八周岁", "at least 18 years old", "must be 18+")) {
+            assertOnlyMinimum(submit("jobs.xlsx", workbook(text)));
+        }
+        assertOnlyMinimum(submit("jobs.xlsx", workbook("无", "报名人员须年满18周岁")));
+        model.plans = List.of(PLAN.replace("35", "18").replace("年龄18周岁以下", "年满18周岁"));
+        assertOnlyMinimum(submit("jobs.xlsx", workbook("无", "请如实填写", "年满18周岁")));
+    }
+
+    private void assertOnlyMinimum(String id) throws Exception {
+        JsonNode result = poll(id, null);
+        JsonNode job = result.get("jobs").get(0);
+        assertThat(job.get("complete").asBoolean()).isFalse();
+        assertThat(job.get("conditions").toString()).doesNotContain("MAX_AGE");
+        assertThat(result.get("notices").toString()).contains("could not be read for 1 of 1 jobs");
+        assertThat(verdict(match(id, AGE_PROFILE.formatted(24)))).isEqualTo("UNCLEAR");
+    }
+
+    private String submitAndPoll(byte[] workbook) throws Exception {
+        String id = submit("jobs.xlsx", workbook);
+        assertThat(poll(id, null).get("jobs").get(0).get("complete").asBoolean()).isTrue();
+        return id;
+    }
+
+    /** 17 岁和 18、24 岁的结论由参数指定，35 岁为不确定，36 岁为不符合。 */
+    private void assertAges(String id, String below, String within) throws Exception {
+        Map.of(17, below, 18, within, 24, within, 35, "UNCLEAR", 36, "NOT_ELIGIBLE").forEach((age, expected) -> {
+            try {
+                assertThat(verdict(match(id, AGE_PROFILE.formatted(age)))).as("%d 岁", age).isEqualTo(expected);
+            } catch (Exception e) {
+                throw new IllegalStateException(e);
+            }
+        });
+    }
+
+    @Test
     void unextractedWorkRightsAreNeverEligible() throws Exception {
         model.plans = List.of(PLAN_WITHOUT_NOTES);
         String id = submit("jobs.xlsx", workbook("须为澳大利亚公民"));
@@ -284,10 +404,14 @@ class AnalysisApiTest {
         for (String body : List.of("", "null", "[]", "{", "{\"education\": \"HIGH_SCHOOL\"}", "{\"education\": 1}",
                 "{\"workRights\": \"citizen\"}", "{\"workRights\": \"\"}", "{\"graduationYear\": 1949}",
                 "{\"graduationYear\": 2101}", "{\"graduationYear\": 2027.5}", "{\"graduationYear\": \"abc\"}",
+                "{\"age\": 13}", "{\"age\": 101}", "{\"age\": 24.5}", "{\"age\": \"abc\"}",
+                "{\"experienceYears\": -1}", "{\"experienceYears\": 61}", "{\"experienceYears\": 1.5}",
                 "{\"major\": \"" + "a".repeat(101) + "\"}")) {
             assertError(match(id, body), 400, "INVALID_REQUEST");
         }
         for (String body : List.of("{\"graduationYear\": 1950}", "{\"graduationYear\": 2100}",
+                "{\"age\": 14}", "{\"age\": 100}", "{\"experienceYears\": 0}", "{\"experienceYears\": 60}",
+                "{\"age\": null, \"experienceYears\": null}",
                 "{\"major\": \"" + "a".repeat(100) + "\"}")) {
             assertThat(match(id, body).statusCode()).isEqualTo(200);
         }
@@ -470,13 +594,21 @@ class AnalysisApiTest {
         }
     }
 
-    /** 只有一个岗位，要求为指定文字 */
     private static byte[] workbook(String requirements) throws IOException {
+        return workbook(requirements, "请如实填写");
+    }
+
+    /** 只有一个岗位，要求为指定文字；其余文字从上到下写入说明子表，第一段放在最后 */
+    private static byte[] workbook(String requirements, String lastNote, String... notes) throws IOException {
         try (Workbook workbook = WorkbookFactory.create(true); var out = new ByteArrayOutputStream()) {
             Sheet sheet = workbook.createSheet("岗位");
             write(sheet, 0, "岗位名称", "单位", "地点", "学历", "要求");
             write(sheet, 1, "法务", "虚构公司", "悉尼", "本科及以上", requirements);
-            write(workbook.createSheet("说明"), 0, "请如实填写");
+            Sheet noteSheet = workbook.createSheet("说明");
+            for (int i = 0; i < notes.length; i++) {
+                write(noteSheet, i, notes[i]);
+            }
+            write(noteSheet, notes.length, lastNote);
             workbook.write(out);
             return out.toByteArray();
         }

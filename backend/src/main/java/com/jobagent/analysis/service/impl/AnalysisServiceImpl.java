@@ -13,6 +13,7 @@ import com.jobagent.analysis.model.ErrorCode;
 import com.jobagent.analysis.model.JobVO;
 import com.jobagent.analysis.model.SourceType;
 import com.jobagent.analysis.service.AnalysisService;
+import com.jobagent.parsing.AgeLimits;
 import com.jobagent.parsing.ExcelReader;
 import com.jobagent.parsing.model.Condition;
 import com.jobagent.parsing.model.ExtractionResult;
@@ -40,6 +41,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Stream;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.ai.retry.NonTransientAiException;
@@ -234,12 +236,20 @@ public class AnalysisServiceImpl implements AnalysisService {
         if (parsed.interrupted()) {
             notices.add("The AI service stopped partway through, so some jobs or requirements may be missing.");
         }
-        long incomplete = split.jobs().stream().filter(job -> !job.problems().isEmpty()).count();
+        long incomplete = split.jobs().stream().filter(job -> !job.problems().isEmpty()
+                || hasOnlyMinAge(job, extracted.globalConditions())).count();
         if (incomplete > 0) {
             notices.add("Some requirements could not be read for " + incomplete + " of " + jobs.size()
                     + " jobs. Please check the original text.");
         }
         return new AnalysisResult(null, List.copyOf(notices), List.copyOf(jobs));
+    }
+
+    /** 只写了年龄下限、没有上限：现有条件类型无法表达。上限可能来自通用条件，因此合并后才能判断。 */
+    private static boolean hasOnlyMinAge(JobRequirements requirements, List<Condition> globalConditions) {
+        return Stream.concat(requirements.conditions().stream(), globalConditions.stream())
+                .noneMatch(condition -> Condition.MAX_AGE.equals(condition.type()))
+                && !AgeLimits.minimums(requirements.job(), requirements.sourceText()).isEmpty();
     }
 
     private static JobVO toVO(String id, JobRequirements requirements, List<Condition> globalConditions,
@@ -255,9 +265,11 @@ public class AnalysisServiceImpl implements AnalysisService {
         return new JobVO(id, job.fields().get(ParsePlan.FIELD_TITLE), job.fields().get(ParsePlan.FIELD_EMPLOYER),
                 job.fields().get(ParsePlan.FIELD_LOCATIONS), job.sheetName(),
                 job.sheetName() == null ? null : job.rowNo(),
-                sourceText.isEmpty() ? null : sourceText, !interrupted && requirements.problems().isEmpty(),
+                sourceText.isEmpty() ? null : sourceText, !interrupted && requirements.problems().isEmpty()
+                        && !hasOnlyMinAge(requirements, globalConditions),
                 conditions.stream().map(c -> new ConditionVO(ConditionType.of(c.type()), c.value(), c.required(),
-                        c.relaxable(), c.evidence())).toList());
+                        c.relaxable(), c.evidence())).toList(),
+                AgeLimits.minimums(job, sourceText));
     }
 
     private static List<String> limit(List<String> notices) {

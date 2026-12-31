@@ -3,6 +3,7 @@ package com.jobagent.parsing.model;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * 提取结果和校验报告。
@@ -65,6 +66,7 @@ public record ExtractionResult(
      * @param raw          整行原始内容，键为列字母
      * @param unrecognized 有原文但无法转换的字段
      * @param issues       该行的异常，非空时需要人工确认
+     * @param sharedMinAges 岗位行以外、适用于该岗位的文字写明的年龄下限
      */
     public record JobRow(
             String sheetName,
@@ -75,6 +77,7 @@ public record ExtractionResult(
             LocalDate deadline,
             Map<String, String> raw,
             List<String> unrecognized,
-            List<String> issues) {
+            List<String> issues,
+            Set<Integer> sharedMinAges) {
     }
 }

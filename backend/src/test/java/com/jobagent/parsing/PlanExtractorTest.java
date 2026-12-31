@@ -16,6 +16,7 @@ import java.nio.file.Path;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.apache.poi.ss.usermodel.Row;
 import org.apache.poi.ss.usermodel.Sheet;
 import org.apache.poi.ss.usermodel.Workbook;
@@ -210,6 +211,31 @@ class PlanExtractorTest {
         }
         return run(file, plan).jobs().stream()
                 .map(job -> job.unrecognized().contains(Condition.WORK_RIGHTS)).toList();
+    }
+
+    /** 岗位表标题中的下限只适用于该表，说明子表的适用于全部岗位；岗位行自己的下限不影响其他岗位。 */
+    @Test
+    void sharesMinimumAgeWithTheRightJobs() throws IOException {
+        File file = dir.resolve("ages.xlsx").toFile();
+        try (Workbook workbook = WorkbookFactory.create(true); var out = new FileOutputStream(file)) {
+            for (String name : List.of("甲", "乙")) {
+                Sheet sheet = workbook.createSheet(name);
+                write(sheet, 1, name.equals("甲") ? "应聘者须年满20周岁" : "岗位表");
+                write(sheet, 2, "岗位名称", "要求");
+                write(sheet, 3, "会计", "年满25周岁");
+                write(sheet, 4, "出纳");
+            }
+            write(workbook.createSheet("说明"), 1, "年满18周岁");
+            write(workbook.createSheet("报名表"), 1, "年满22周岁");
+            workbook.write(out);
+        }
+        String jobs = "{\"name\": \"%s\", \"role\": \"jobs\", \"headerRows\": [2], \"dataStartRow\": 3, "
+                + "\"columns\": {\"A\": \"title\", \"B\": \"otherRequirements\"}},";
+        ExtractionResult result = run(file, "{\"sheets\": [" + jobs.formatted("甲") + jobs.formatted("乙")
+                + "{\"name\": \"说明\", \"role\": \"notes\"}, {\"name\": \"报名表\", \"role\": \"form\"}]}");
+        assertThat(result.errors()).isEmpty();
+        assertThat(result.jobs()).extracting(JobRow::sharedMinAges)
+                .containsExactly(Set.of(18, 20), Set.of(18, 20), Set.of(18), Set.of(18));
     }
 
     @ParameterizedTest

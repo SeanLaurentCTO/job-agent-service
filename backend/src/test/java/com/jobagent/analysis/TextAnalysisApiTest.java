@@ -109,7 +109,8 @@ class TextAnalysisApiTest {
     @Test
     void unsupportedRequirementsAreNeverEligible() throws Exception {
         for (String requirement : List.of("Open to any major except Law.", "Must have graduated in 2025 or later.",
-                "Applicants need 5 years of experience.", "Bachelor's: Statistics; Master's: Law.")) {
+                "Applicants need 5 years of experience.", "Applicants must be over 18.",
+                "Aged 18 to 35.", "Bachelor's: Statistics; Master's: Law.")) {
             String id = submit(POSTING + requirement);
             JsonNode job = poll(id).get("jobs").get(0);
             assertThat(job.get("complete").asBoolean()).as(requirement).isFalse();

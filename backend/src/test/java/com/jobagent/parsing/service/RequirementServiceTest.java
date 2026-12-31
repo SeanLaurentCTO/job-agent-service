@@ -9,6 +9,7 @@ import com.jobagent.parsing.service.impl.RequirementServiceImpl;
 import java.io.IOException;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Function;
 import java.util.stream.IntStream;
@@ -144,6 +145,7 @@ class RequirementServiceTest {
     private JobRow job(int rowNo, String requirements, String minEducation) {
         Map<String, String> fields = requirements == null ? Map.of("education", "本科")
                 : Map.of("otherRequirements", requirements);
-        return new JobRow("岗位", rowNo, fields, null, minEducation, null, Map.of(), List.of(), List.of());
+        return new JobRow("岗位", rowNo, fields, null, minEducation, null, Map.of(), List.of(), List.of(),
+                Set.of());
     }
 }

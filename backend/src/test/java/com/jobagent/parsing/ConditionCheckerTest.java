@@ -42,6 +42,12 @@ class ConditionCheckerTest {
     @Test
     void rejectsEvidenceThatIsNotInSource() {
         assertThat(check(Condition.MAX_AGE, "35", "年龄35周岁及以下")).isNull();
+        // 下限不能当成上限，原文片段没有带上“年满”时也一样
+        assertThat(ConditionChecker.check(Condition.MAX_AGE, "18", true, "18周岁", "年满18周岁")).isNull();
+        assertThat(ConditionChecker.check(Condition.MAX_AGE, "18", true, "年龄18-35", "年龄18-35岁")).isNull();
+        assertThat(ConditionChecker.check(Condition.MAX_AGE, "35", true, "18-35岁", "年龄18-35岁")).isNotNull();
+        assertThat(ConditionChecker.check(Condition.MAX_AGE, "18", true, "older than 18",
+                "Must be older than 18 years of age")).isNull();
         assertThat(check(Condition.MAJORS, "法学", "")).isNull();
         assertThat(check(Condition.MAJORS, "法学", null)).isNull();
     }

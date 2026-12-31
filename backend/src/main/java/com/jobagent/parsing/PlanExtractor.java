@@ -27,6 +27,7 @@ import java.util.TreeSet;
 import java.util.function.Function;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.apache.poi.ss.util.CellRangeAddress;
 import org.apache.poi.ss.util.CellReference;
 
@@ -68,9 +69,12 @@ public class PlanExtractor {
         List<Condition> conditions = new ArrayList<>();
         boolean workRightsMissed = false;
         boolean unsupported = false;
+        Map<String, Set<Integer>> minAges = new LinkedHashMap<>();
         for (SheetPlan sheet : plan.sheets()) {
             var sheetRows = rows.get(sheet.name());
             workRightsMissed |= missesWorkRights(sheet, sheetRows, reader.mergedRegions(sheet.name()));
+            minAges.put(sheet.name(), sharedRows(sheet, sheetRows).flatMap(row -> row.getValue().values().stream())
+                    .flatMap(text -> AgeLimits.minimums(text).stream()).collect(Collectors.toSet()));
             if (infos.get(sheet.name()).hidden()) {
                 // 隐藏的对照表、报名表很常见，不影响岗位；隐藏的岗位和说明才需要确认
                 if (!sheetRows.isEmpty() && REVIEW_WHEN_HIDDEN.contains(sheet.role())) {
@@ -89,6 +93,12 @@ public class PlanExtractor {
         if (unsupported) {
             jobs.replaceAll(job -> mark(job, RequirementGaps.UNSUPPORTED));
         }
+        // 岗位表自己的标题和备注只适用于该表，其他子表的说明适用于全部岗位
+        Set<String> jobSheets = plan.sheets().stream().filter(sheet -> ParsePlan.ROLE_JOBS.equals(sheet.role()))
+                .map(SheetPlan::name).collect(Collectors.toSet());
+        jobs.replaceAll(job -> withMinAges(job, minAges.entrySet().stream()
+                .filter(entry -> entry.getKey().equals(job.sheetName()) || !jobSheets.contains(entry.getKey()))
+                .flatMap(entry -> entry.getValue().stream()).collect(Collectors.toSet())));
         if (jobs.isEmpty()) {
             reviewReasons.add(new ReviewReason("没有提取到任何岗位", "No jobs were found in this file."));
         }
@@ -184,8 +194,10 @@ public class PlanExtractor {
         for (GlobalCondition condition : sheet.globalConditions()) {
             if (!evidenceExists(condition.evidence(), rows)) {
                 errors.add("通用条件的原文在对应单元格中不存在：" + condition);
-            } else if (!Condition.WORK_RIGHTS.equals(condition.field()) && checkCondition(condition, rows) == null) {
-                // 工作权利归不了类很常见，不因此退回整份方案，由 missesWorkRights 标记
+            } else if (!Condition.WORK_RIGHTS.equals(condition.field()) && !isMinAge(condition, rows)
+                    && checkCondition(condition, rows) == null) {
+                // 工作权利归不了类很常见，不因此退回整份方案，由 missesWorkRights 标记；
+                // 把年龄下限当成上限时也只丢弃该条件，下限另行读取
                 errors.add("通用条件的 field 无效，或 value 与原文不一致：" + condition);
             }
         }
@@ -194,10 +206,29 @@ public class PlanExtractor {
 
     /** 用整个单元格的文字判定“优先”和“放宽”；未通过核对时返回 null。原文所在的单元格必须存在。 */
     private Condition checkCondition(GlobalCondition condition, SortedMap<Integer, Map<String, String>> rows) {
-        var cell = CELL.matcher(condition.evidence().cell());
-        String source = cell.matches() ? rows.get(Integer.valueOf(cell.group(2))).get(cell.group(1)) : "";
         return ConditionChecker.check(condition.field(), String.valueOf(condition.value()), true,
-                condition.evidence().text(), source);
+                condition.evidence().text(), source(condition, rows));
+    }
+
+    private static String source(GlobalCondition condition, SortedMap<Integer, Map<String, String>> rows) {
+        var cell = CELL.matcher(condition.evidence().cell());
+        return cell.matches() ? rows.get(Integer.valueOf(cell.group(2))).get(cell.group(1)) : "";
+    }
+
+    private static boolean isMinAge(GlobalCondition condition, SortedMap<Integer, Map<String, String>> rows) {
+        return Condition.MAX_AGE.equals(condition.field()) && AgeLimits.minimums(source(condition, rows)).stream()
+                .anyMatch(age -> String.valueOf(age).equals(String.valueOf(condition.value())));
+    }
+
+    /** 岗位行以外、可能适用于全部岗位的行。报名表和对照表只有填写项，不包括在内。 */
+    private static Stream<Map.Entry<Integer, Map<String, String>>> sharedRows(SheetPlan sheet,
+            SortedMap<Integer, Map<String, String>> rows) {
+        if (ParsePlan.ROLE_FORM.equals(sheet.role()) || ParsePlan.ROLE_LOOKUP.equals(sheet.role())) {
+            return Stream.empty();
+        }
+        Set<Integer> skipped = sheet.skipRows().stream().map(SkipRow::row).collect(Collectors.toSet());
+        return rows.entrySet().stream().filter(row -> !ParsePlan.ROLE_JOBS.equals(sheet.role())
+                || row.getKey() < sheet.dataStartRow() || skipped.contains(row.getKey()));
     }
 
     /**
@@ -206,16 +237,11 @@ public class PlanExtractor {
      */
     private boolean missesWorkRights(SheetPlan sheet, SortedMap<Integer, Map<String, String>> rows,
             List<CellRangeAddress> regions) {
-        if (ParsePlan.ROLE_FORM.equals(sheet.role()) || ParsePlan.ROLE_LOOKUP.equals(sheet.role())) {
-            return false;
-        }
         boolean isJobs = ParsePlan.ROLE_JOBS.equals(sheet.role());
         List<Condition> conditions = sheet.globalConditions().stream()
                 .filter(condition -> ParsePlan.ROLE_NOTES.equals(sheet.role()))
                 .map(condition -> checkCondition(condition, rows)).filter(Objects::nonNull).toList();
-        Set<Integer> skipped = sheet.skipRows().stream().map(SkipRow::row).collect(Collectors.toSet());
-        boolean outsideJobs = rows.entrySet().stream()
-                .filter(row -> !isJobs || row.getKey() < sheet.dataStartRow() || skipped.contains(row.getKey()))
+        boolean outsideJobs = sharedRows(sheet, rows)
                 .flatMap(row -> row.getValue().entrySet().stream()
                         // 已对应字段的列由 extractSheet 逐行检查
                         .filter(cell -> !sheet.headerRows().contains(row.getKey())
@@ -258,7 +284,12 @@ public class PlanExtractor {
         List<String> unrecognized = new ArrayList<>(job.unrecognized());
         unrecognized.add(mark);
         return new JobRow(job.sheetName(), job.rowNo(), job.fields(), job.headcount(), job.minEducation(),
-                job.deadline(), job.raw(), List.copyOf(unrecognized), job.issues());
+                job.deadline(), job.raw(), List.copyOf(unrecognized), job.issues(), job.sharedMinAges());
+    }
+
+    private static JobRow withMinAges(JobRow job, Set<Integer> minAges) {
+        return new JobRow(job.sheetName(), job.rowNo(), job.fields(), job.headcount(), job.minEducation(),
+                job.deadline(), job.raw(), job.unrecognized(), job.issues(), minAges);
     }
 
     private boolean evidenceExists(Evidence evidence, SortedMap<Integer, Map<String, String>> rows) {
@@ -376,7 +407,8 @@ public class PlanExtractor {
         Integer headcount = convert(fields, ParsePlan.FIELD_HEADCOUNT, FieldParser::headcount, unrecognized);
         String education = convert(fields, ParsePlan.FIELD_EDUCATION, FieldParser::minEducation, unrecognized);
         LocalDate deadline = convert(fields, ParsePlan.FIELD_DEADLINE, FieldParser::date, unrecognized);
-        return new JobRow(sheetName, rowNo, fields, headcount, education, deadline, raw, unrecognized, issues);
+        return new JobRow(sheetName, rowNo, fields, headcount, education, deadline, raw, unrecognized, issues,
+                Set.of());
     }
 
     private <T> T convert(Map<String, String> fields, String field, Function<String, T> parser,

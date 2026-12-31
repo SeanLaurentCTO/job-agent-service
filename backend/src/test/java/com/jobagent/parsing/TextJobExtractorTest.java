@@ -116,6 +116,35 @@ class TextJobExtractorTest {
                 .containsEntry("otherRequirements", "\"Bachelor’s\" degree \\d+ $1 required");
     }
 
+    @Test
+    void keepsNamesAsPasted() {
+        String text = "【急聘】数据分析师（２０２７届）\n示例星图科技有限公司（虚构）　招聘\n地点：Cafe\u0301 “Ｂ”\r\n  Tower，Children´s ㈱例\n"
+                + "本科及以上学历。";
+        // AI 可能返回半角写法，也可能照抄原文
+        for (Item item : List.of(
+                new Item("数据分析师(2027届)", "示例星图科技有限公司(虚构)", "Café \"b\" tower", List.of(5)),
+                new Item("数据分析师（２０２７届）", "示例星图科技有限公司（虚构）", "Café “Ｂ” Tower", List.of(5)))) {
+            JobRow job = extract(text, List.of(), item).jobs().getFirst();
+            assertThat(job.fields()).containsEntry("title", "数据分析师（２０２７届）")
+                    .containsEntry("employer", "示例星图科技有限公司（虚构）")
+                    .containsEntry("locations", "Cafe\u0301 “Ｂ” Tower");
+        }
+        assertThat(extract(text, List.of(), new Item("Children´s ㈱例", "示例星图(北京)", null, List.of()))
+                .jobs().getFirst().fields()).containsEntry("title", "Children´s ㈱例").doesNotContainKey("employer");
+        // 只匹配到“㈱”展开后的一部分，原文没有对应的写法
+        assertThat(extract(text, List.of(), new Item("株)例", null, null, List.of())).jobs().getFirst().fields())
+                .containsEntry("title", "株)例");
+    }
+
+    @Test
+    void fullWidthTitlesStillSeparateJobs() {
+        String text = "数据分析师（南京）\n本科及以上学历\n\n数据分析师（上海）\n硕士及以上学历";
+        assertThat(uncertain(text, List.of(), job("数据分析师(南京)", 2), job("数据分析师(上海)", 4)))
+                .containsExactly(false, false);
+        assertThat(uncertain(text, List.of(), job("数据分析师(南京)", 4), job("数据分析师(上海)", 2)))
+                .containsExactly(true, true);
+    }
+
     private static List<Boolean> uncertain(String text, List<Integer> shared, Item... jobs) {
         return extract(text, shared, jobs).jobs().stream().map(job -> !job.unrecognized().isEmpty()).toList();
     }

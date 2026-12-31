@@ -117,6 +117,7 @@ final class RequirementGaps {
         String text = normalize(source);
         return LEVEL_PATTERN.matcher(text).find() || GRADUATION.matcher(text).find()
                 || CERTIFICATE.matcher(text).find() || WorkRightsChecker.mentions(source)
+                || !AgeLimits.minimums(source).isEmpty()
                 || STATED.values().stream().anyMatch(pattern -> pattern.matcher(text).find())
                 || !review(source, List.of()).problems().isEmpty();
     }
@@ -310,7 +311,8 @@ final class RequirementGaps {
         return EnglishRules.wordPattern(normalize(value));
     }
 
-    private static String normalize(String text) {
+    /** 统一全半角、大小写和空白，每行单独处理。 */
+    static String normalize(String text) {
         return Stream.of(text.split("\\R")).map(EnglishRules::normalize).map(line -> line.toLowerCase(Locale.ROOT))
                 // 中文之间的空格没有意义，去掉后才能识别“2026 届”“法学 专业”
                 .map(line -> line.replaceAll("(?<=[\\u4e00-\\u9fff]) | (?=[\\u4e00-\\u9fff])", ""))

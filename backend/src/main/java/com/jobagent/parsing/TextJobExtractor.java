@@ -167,13 +167,14 @@ public final class TextJobExtractor {
     private Set<Integer> titledIn(int id, List<Job> jobs) {
         String rest = EnglishRules.normalize(segments.get(id).text());
         Set<Integer> found = new TreeSet<>();
-        List<String> titles = jobs.stream().map(Job::title).distinct()
+        List<String> titles = jobs.stream().map(job -> EnglishRules.normalize(job.title())).distinct()
                 .sorted((a, b) -> b.length() - a.length()).toList();
         for (String title : titles) {
             Matcher matcher = EnglishRules.wordPattern(title).matcher(rest);
             if (matcher.find()) {
                 rest = matcher.replaceAll("|");
-                IntStream.range(0, jobs.size()).filter(i -> jobs.get(i).title().equals(title)).forEach(found::add);
+                IntStream.range(0, jobs.size()).filter(i -> EnglishRules.normalize(jobs.get(i).title()).equals(title))
+                        .forEach(found::add);
             }
         }
         return found;
@@ -196,7 +197,7 @@ public final class TextJobExtractor {
             fields.put(FIELD_REQUIREMENTS, join(ids));
         }
         return new JobRow(null, 0, fields, null, null, null, Map.of(),
-                uncertain ? List.of(RequirementGaps.UNSUPPORTED) : List.of(), List.of());
+                uncertain ? List.of(RequirementGaps.UNSUPPORTED) : List.of(), List.of(), Set.of());
     }
 
     /** 相邻的句子连同中间的空白原样截取，不相邻的换行分开。 */
@@ -215,14 +216,35 @@ public final class TextJobExtractor {
         return joined.toString();
     }
 
-    /** 在原文中查找名称等短文字，返回原文的写法；找不到时返回 null。 */
+    /** 在原文中查找名称等短文字，返回原文的写法，只把连续空白和换行合并成一个空格；找不到时返回 null。 */
     private String find(String value) {
         String wanted = value == null ? "" : EnglishRules.normalize(value);
         if (wanted.codePoints().noneMatch(Character::isLetter)) {
             return null;
         }
         Matcher matcher = EnglishRules.wordPattern(wanted).matcher(EnglishRules.normalize(text));
-        return matcher.find() ? matcher.group() : null;
+        if (!matcher.find()) {
+            return null;
+        }
+        String original = text.substring(originalIndex(matcher.start()), originalIndex(matcher.end()))
+                .strip().replaceAll("\\s+", " ");
+        // 一个字符展开成多个（如“㈱”）又只匹配到其中一部分时，原文没有对应的写法
+        return EnglishRules.normalize(original).equals(matcher.group()) ? original : matcher.group();
+    }
+
+    /** 规范化后的位置对应的原文位置：规范化后不超过该长度的最长开头。 */
+    private int originalIndex(int normalizedIndex) {
+        int low = 0;
+        int high = text.length();
+        while (low < high) {
+            int middle = (low + high + 1) >>> 1;
+            if (EnglishRules.normalize(text.substring(0, middle)).length() <= normalizedIndex) {
+                low = middle;
+            } else {
+                high = middle - 1;
+            }
+        }
+        return low;
     }
 
     private Set<Integer> ids(List<Integer> numbers) {
