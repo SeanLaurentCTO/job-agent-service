@@ -44,9 +44,11 @@ const {
   displayElapsedSeconds,
   requestError,
   matchError,
+  canResumePoll,
   submitExcel,
   submitText,
   runMatch,
+  resumePolling,
   cancelAnalysis,
 } = useAnalysisFlow(() => {
   const normalized = getNormalizedProfile()
@@ -71,8 +73,14 @@ const isProfileDirty = computed(() => {
 async function handleCheckEligibility() {
   if (!canMatch.value) return
   const normalized = getNormalizedProfile()
-  lastMatchedSnapshot.value = serializeProfile(normalized)
-  await runMatch(normalized)
+  const ok = await runMatch(normalized)
+  if (ok) {
+    lastMatchedSnapshot.value = serializeProfile(normalized)
+  }
+}
+
+function handleInputModeChange() {
+  cancelAnalysis({ clearError: true })
 }
 </script>
 
@@ -121,6 +129,7 @@ async function handleCheckEligibility() {
           :busy="isBusy"
           @submit-excel="submitExcel"
           @submit-text="submitText"
+          @mode-change="handleInputModeChange"
         />
 
         <ProfileForm
@@ -138,7 +147,9 @@ async function handleCheckEligibility() {
         :is-polling="isPolling"
         :elapsed-seconds="displayElapsedSeconds"
         :request-error="requestError"
-        @cancel="cancelAnalysis"
+        :can-resume="canResumePoll"
+        @cancel="cancelAnalysis()"
+        @resume="resumePolling"
       />
 
       <ResultsSection
@@ -157,10 +168,13 @@ async function handleCheckEligibility() {
             <strong>For reference only:</strong> Eligibility verdicts are automated guidance. Always confirm requirements against the official job posting before applying.
           </li>
           <li>
-            <strong>Nothing is saved:</strong> Your profile details, uploaded spreadsheets, and pasted text are never saved or logged.
+            <strong>AI processing (Alibaba Cloud Qwen):</strong> Pasted job text and spreadsheet content are sent to Alibaba Cloud's Qwen AI model to extract requirements. Do not paste sensitive personal information.
           </li>
           <li>
-            <strong>AI processing:</strong> Pasted job text and uploaded Excel files are sent to an AI model to extract structured requirements.
+            <strong>Temporary memory only:</strong> Analysis results stay temporarily in backend memory (up to about 1 hour after completion, or cleared when the server restarts) and are not written to a database.
+          </li>
+          <li>
+            <strong>Your profile:</strong> Profile details are used only to calculate eligibility results; they are not stored and are not sent to the AI model.
           </li>
         </ul>
       </div>

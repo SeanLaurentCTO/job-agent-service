@@ -131,7 +131,7 @@ function clearProfile() {
       <h2 id="step-profile-heading" class="panel-title">Your background</h2>
     </div>
     <p class="panel-subtitle">
-      All fields are optional and never saved. Blank fields are shown as
+      All fields are optional. Your profile is used only to calculate results—it is not stored and is not sent to the AI model. Blank fields are shown as
       <strong>Unclear</strong> rather than guessed.
     </p>
 

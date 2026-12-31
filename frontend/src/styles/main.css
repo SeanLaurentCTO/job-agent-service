@@ -640,6 +640,30 @@ code {
   overflow-wrap: anywhere;
 }
 
+.status-action-hint {
+  margin: 0.35rem 0 0;
+  font-size: 0.86rem;
+  overflow-wrap: anywhere;
+}
+
+.status-notices {
+  margin: 0.5rem 0 0;
+  padding-left: 1.2rem;
+  font-size: 0.86rem;
+  overflow-wrap: anywhere;
+}
+
+.status-notices li + li {
+  margin-top: 0.2rem;
+}
+
+.status-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  flex-shrink: 0;
+}
+
 .error-code-line {
   margin: 0.4rem 0 0;
   font-size: 0.82rem;
@@ -1079,6 +1103,11 @@ code {
   }
 
   .panel-actions .btn {
+    width: 100%;
+  }
+
+  .status-actions,
+  .status-actions .btn {
     width: 100%;
   }
 }

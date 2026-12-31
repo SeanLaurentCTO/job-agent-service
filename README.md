@@ -32,10 +32,10 @@ If something is missing or ambiguous, CanIApply says **Unclear** and explains wh
 
 | Feature | Status |
 |---|---|
-| Upload an Excel job list and extract jobs and requirements | API working; not yet connected to the page |
-| Web page | Built and checked with simulated data |
-| Eligibility check | API working; not yet connected to the page |
-| Paste a job posting | API built; still being tested with the real model |
+| Upload an Excel job list and extract jobs and requirements | Working on the page; tested with the fictional demo file |
+| Paste a job posting | Working on the page; tested with short fictional postings |
+| Eligibility check for degree, major, graduation year and work rights | Working; results page still being refined |
+| Eligibility check for age and work experience | API working; the page does not ask for them yet |
 
 ## How it works
 
@@ -80,7 +80,10 @@ To look at the page without a backend or an API key, run `npm run dev:demo` inst
 
 - Results are guidance only. Always check the official posting.
 - Majors are compared by name. A different name gives **Unclear**, even if the fields are closely related.
-- Age limits, experience and certificates are shown but not checked, because the app does not ask for them.
+- The page does not ask for your age or work experience yet, so those requirements show as **Unclear**.
+- Certificates and political status are shown but not checked, because the app does not ask for them.
+- Unusual wording can be missed. For example, a minimum age given only as a date of birth or as "adults only" is not checked.
+- Preferred qualifications, such as "Master's preferred", are sometimes not listed. They never rule you out.
 - PDFs and images are not supported.
 
 ## Privacy

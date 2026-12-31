@@ -5,6 +5,7 @@ import type {
   MatchProfile,
   MatchResponse,
 } from '../types/api'
+import { getErrorPresentation } from '../constants/labels'
 import { ApiRequestError, type AnalysisApiClient } from './apiTypes'
 import { mockApiClient } from './mockClient'
 
@@ -12,39 +13,51 @@ export { ApiRequestError } from './apiTypes'
 
 export const IS_DEMO_MODE = import.meta.env.VITE_USE_MOCK === 'true'
 
+function inferErrorCodeFromStatus(status: number): string {
+  switch (status) {
+    case 400:
+      return 'INVALID_REQUEST'
+    case 404:
+      return 'ANALYSIS_NOT_FOUND'
+    case 409:
+      return 'ANALYSIS_NOT_READY'
+    case 413:
+      return 'FILE_TOO_LARGE'
+    case 429:
+      return 'TOO_MANY_ANALYSES'
+    default:
+      return 'INTERNAL_ERROR'
+  }
+}
+
 async function parseError(response: Response): Promise<ApiRequestError> {
+  const fallbackCode = inferErrorCodeFromStatus(response.status)
+
   try {
     const body = (await response.json()) as Partial<ApiErrorBody>
-    if (typeof body.message === 'string' && body.message.trim().length > 0) {
-      return new ApiRequestError(
-        typeof body.code === 'string' ? body.code : 'INTERNAL_ERROR',
-        body.message,
-        response.status,
-      )
-    }
+    const code =
+      typeof body.code === 'string' && body.code.trim().length > 0
+        ? body.code.trim()
+        : fallbackCode
+    const message =
+      typeof body.message === 'string' && body.message.trim().length > 0
+        ? body.message.trim()
+        : getErrorPresentation(code).message
+    return new ApiRequestError(code, message, response.status)
   } catch {
-    // Response was not JSON (e.g., proxy or gateway error)
+    // Response was not JSON (e.g., Vite proxy error when backend is stopped, or gateway error)
   }
 
-  if (response.status === 413) {
-    return new ApiRequestError(
-      'FILE_TOO_LARGE',
-      'File exceeds the 10 MB limit. Please upload a smaller spreadsheet.',
-      413,
-    )
-  }
   if (response.status >= 500) {
     return new ApiRequestError(
       'INTERNAL_ERROR',
-      'The server could not complete your request. Please make sure the backend is running and try again.',
+      'Unable to reach the CanIApply backend or the server failed to respond. Make sure the backend is running on http://localhost:8080 and try again.',
       response.status,
     )
   }
-  return new ApiRequestError(
-    'INTERNAL_ERROR',
-    `Request failed with status ${response.status}.`,
-    response.status,
-  )
+
+  const presentation = getErrorPresentation(fallbackCode)
+  return new ApiRequestError(fallbackCode, presentation.message, response.status)
 }
 
 async function requestJson<T>(
@@ -60,7 +73,7 @@ async function requestJson<T>(
     }
     throw new ApiRequestError(
       'NETWORK_ERROR',
-      'Unable to reach the CanIApply backend. Check that the server is running on http://localhost:8080.',
+      'Unable to reach the CanIApply backend. Check your connection and confirm the server is running on http://localhost:8080.',
       0,
     )
   }
@@ -69,7 +82,15 @@ async function requestJson<T>(
     throw await parseError(response)
   }
 
-  return (await response.json()) as T
+  try {
+    return (await response.json()) as T
+  } catch {
+    throw new ApiRequestError(
+      'INTERNAL_ERROR',
+      'Received an unexpected response from the server. Make sure the backend is running on http://localhost:8080 and try again.',
+      response.status,
+    )
+  }
 }
 
 const httpApiClient: AnalysisApiClient = {

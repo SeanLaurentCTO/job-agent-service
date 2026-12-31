@@ -13,6 +13,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   submitExcel: [file: File]
   submitText: [text: string]
+  modeChange: [mode: InputMode]
 }>()
 
 const mode = ref<InputMode>('excel')
@@ -20,6 +21,8 @@ const selectedFile = ref<File | null>(null)
 const fileError = ref<string | null>(null)
 const isDragging = ref(false)
 const fileInputRef = ref<HTMLInputElement | null>(null)
+const tabExcelRef = ref<HTMLButtonElement | null>(null)
+const tabTextRef = ref<HTMLButtonElement | null>(null)
 
 const pastedText = ref('')
 const textError = ref<string | null>(null)
@@ -66,6 +69,7 @@ function onFileChange(event: Event) {
   const target = event.target as HTMLInputElement
   const file = target.files?.[0] ?? null
   selectFile(file)
+  target.value = ''
 }
 
 function onDrop(event: DragEvent) {
@@ -104,7 +108,8 @@ function handleSubmitExcel() {
 
 function handleSubmitText() {
   textError.value = null
-  const len = trimmedLength.value
+  const trimmed = pastedText.value.trim()
+  const len = trimmed.length
   if (len === 0) {
     textError.value = 'Please paste a job description or requirement text before analyzing.'
     return
@@ -113,17 +118,38 @@ function handleSubmitText() {
     textError.value = `Text is ${len.toLocaleString()} characters. Please keep it within ${MAX_TEXT_LENGTH.toLocaleString()} characters.`
     return
   }
-  emit('submitText', pastedText.value)
+  emit('submitText', trimmed)
+}
+
+function setMode(nextMode: InputMode, focusTab = false) {
+  if (nextMode !== mode.value) {
+    mode.value = nextMode
+    emit('modeChange', nextMode)
+  }
+  if (focusTab) {
+    if (nextMode === 'excel') {
+      tabExcelRef.value?.focus()
+    } else {
+      tabTextRef.value?.focus()
+    }
+  }
 }
 
 function onTabKeydown(event: KeyboardEvent) {
   if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
     event.preventDefault()
-    mode.value = mode.value === 'excel' ? 'text' : 'excel'
+    setMode(mode.value === 'excel' ? 'text' : 'excel', true)
+  } else if (event.key === 'Home') {
+    event.preventDefault()
+    setMode('excel', true)
+  } else if (event.key === 'End') {
+    event.preventDefault()
+    setMode('text', true)
   }
 }
 
 function loadDemoExcel(filename: string) {
+  if (!IS_DEMO_MODE) return
   const synthetic = new File(
     ['Simulated spreadsheet payload for demo mode'],
     filename,
@@ -136,6 +162,7 @@ function loadDemoExcel(filename: string) {
 }
 
 function fillDemoText(preset: keyof typeof DEMO_TEXT_PRESETS) {
+  if (!IS_DEMO_MODE) return
   pastedText.value = DEMO_TEXT_PRESETS[preset]
   textError.value = null
 }
@@ -160,26 +187,30 @@ function fillDemoText(preset: keyof typeof DEMO_TEXT_PRESETS) {
     >
       <button
         id="tab-excel"
+        ref="tabExcelRef"
         type="button"
         role="tab"
         class="mode-tab"
         :class="{ active: mode === 'excel' }"
         :aria-selected="mode === 'excel'"
+        :tabindex="mode === 'excel' ? 0 : -1"
         aria-controls="panel-excel"
-        @click="mode = 'excel'"
+        @click="setMode('excel')"
       >
         <span aria-hidden="true">▤</span>
         Upload Excel (.xls / .xlsx)
       </button>
       <button
         id="tab-text"
+        ref="tabTextRef"
         type="button"
         role="tab"
         class="mode-tab"
         :class="{ active: mode === 'text' }"
         :aria-selected="mode === 'text'"
+        :tabindex="mode === 'text' ? 0 : -1"
         aria-controls="panel-text"
-        @click="mode = 'text'"
+        @click="setMode('text')"
       >
         <span aria-hidden="true">¶</span>
         Paste job text
@@ -209,6 +240,7 @@ function fillDemoText(preset: keyof typeof DEMO_TEXT_PRESETS) {
           id="excel-file-input"
           ref="fileInputRef"
           type="file"
+          tabindex="-1"
           accept=".xls,.xlsx,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
           class="sr-only-input"
           aria-describedby="excel-file-hint"
@@ -379,7 +411,7 @@ function fillDemoText(preset: keyof typeof DEMO_TEXT_PRESETS) {
 
     <p class="ai-inline-note">
       <span aria-hidden="true">ℹ</span>
-      Pasted text and uploaded spreadsheets are sent to an AI model for extraction and are not saved.
+      Pasted text and spreadsheet content are sent to Alibaba Cloud's Qwen AI model for extraction. Results are held temporarily in backend memory (up to about 1 hour after completion, or cleared on restart) and are not written to a database. Do not paste sensitive personal information.
     </p>
   </section>
 </template>
