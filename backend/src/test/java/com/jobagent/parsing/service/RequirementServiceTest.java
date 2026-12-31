@@ -81,6 +81,21 @@ class RequirementServiceTest {
     }
 
     @Test
+    void keepsPreferredEducationNextToTheMinimum() {
+        String reply = """
+                {"items": [{"id": 1, "conditions": [
+                  {"type": "education", "value": "BACHELOR", "required": true, "evidence": "本科以上学历"},
+                  {"type": "education", "value": "MASTER", "required": false, "evidence": "硕士学历优先"}]}]}""";
+        RequirementOutcome outcome = split(request -> reply, job(2, "本科以上学历，英语流利，硕士学历优先", null));
+
+        assertThat(requests).hasSize(1);
+        assertThat(outcome.jobs().get(0).conditions()).containsExactly(
+                new Condition(Condition.EDUCATION, "BACHELOR", true, false, "本科以上学历"),
+                new Condition(Condition.EDUCATION, "MASTER", false, false, "硕士学历优先"));
+        assertThat(outcome.jobs().get(0).problems()).isEmpty();
+    }
+
+    @Test
     void reportsProblemsInsteadOfInventingConditions() {
         for (String reply : List.of("不是 JSON", "{\"items\": []}", "{\"items\": null}",
                 GOOD.replace("35周岁以下", "年龄35周岁以下且身体健康"))) {

@@ -6,7 +6,7 @@
 
 ## 条件类型和 value 的写法
 
-- education：最低学历。value 只能是 ASSOCIATE（专科）、BACHELOR（本科）、MASTER（硕士或研究生）、DOCTOR（博士）。“Bachelor's or Master's degree”只返回较低的 BACHELOR。
+- education：最低学历，以及写明优先的学历。value 只能是 ASSOCIATE（专科）、BACHELOR（本科）、MASTER（硕士或研究生）、DOCTOR（博士）。“Bachelor's or Master's degree”只返回较低的 BACHELOR。同一段已有最低学历时，优先的学历也要另列一条，required 为 false，不能省略。
 - majors：专业或专业类。每个专业单独一条，value 照抄名称，不带“等相关专业”。写“专业不限”时不返回；被排除的专业（“不招收法学专业”“except Law”）也不返回。
 - experience：工作年限的下限。value 只写数字，“三年以上”写 3。只提取工作年限，不提取担任某个职级或职务的年限。没有写具体年数时不返回，例如“有相关经验者优先”。
 - maxAge：年龄上限。value 只写数字，“35-40 周岁”写 40。只写了出生日期、没有写年龄时不返回。

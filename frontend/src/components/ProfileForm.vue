@@ -28,6 +28,7 @@ const emit = defineEmits<{
   checkEligibility: []
 }>()
 
+const majorInput = ref(props.modelValue.major ?? '')
 const yearInput = ref(
   props.modelValue.graduationYear !== null
     ? String(props.modelValue.graduationYear)
@@ -48,10 +49,28 @@ const ageError = ref<string | null>(null)
 const experienceError = ref<string | null>(null)
 
 watch(
+  () => props.modelValue.major,
+  (val) => {
+    const next = val ?? ''
+    if (
+      next !== majorInput.value &&
+      next !== majorInput.value.trim() &&
+      majorError.value === null
+    ) {
+      majorInput.value = next
+    }
+  },
+)
+
+watch(
   () => props.modelValue.graduationYear,
   (val) => {
     const next = val !== null ? String(val) : ''
-    if (next !== yearInput.value && yearError.value === null) {
+    if (
+      next !== yearInput.value &&
+      next !== yearInput.value.trim() &&
+      yearError.value === null
+    ) {
       yearInput.value = next
     }
   },
@@ -61,7 +80,11 @@ watch(
   () => props.modelValue.age,
   (val) => {
     const next = val !== null ? String(val) : ''
-    if (next !== ageInput.value && ageError.value === null) {
+    if (
+      next !== ageInput.value &&
+      next !== ageInput.value.trim() &&
+      ageError.value === null
+    ) {
       ageInput.value = next
     }
   },
@@ -71,7 +94,11 @@ watch(
   () => props.modelValue.experienceYears,
   (val) => {
     const next = val !== null ? String(val) : ''
-    if (next !== experienceInput.value && experienceError.value === null) {
+    if (
+      next !== experienceInput.value &&
+      next !== experienceInput.value.trim() &&
+      experienceError.value === null
+    ) {
       experienceInput.value = next
     }
   },
@@ -110,6 +137,7 @@ const hasValidationError = computed(
 const hasAnyValue = computed(
   () =>
     props.modelValue.education !== null ||
+    majorInput.value.trim().length > 0 ||
     (props.modelValue.major !== null &&
       props.modelValue.major.trim().length > 0) ||
     yearInput.value.trim().length > 0 ||
@@ -131,11 +159,18 @@ function updateEducation(event: Event) {
 
 function updateMajor(event: Event) {
   const raw = (event.target as HTMLInputElement).value
+  majorInput.value = raw
   if (raw.length > MAX_MAJOR_LENGTH) {
     majorError.value = `Major must be ${MAX_MAJOR_LENGTH} characters or fewer.`
-  } else {
-    majorError.value = null
+    if (props.modelValue.major !== null) {
+      emit('update:modelValue', {
+        ...props.modelValue,
+        major: null,
+      })
+    }
+    return
   }
+  majorError.value = null
   emit('update:modelValue', {
     ...props.modelValue,
     major: raw.trim().length === 0 ? null : raw,
@@ -143,9 +178,10 @@ function updateMajor(event: Event) {
 }
 
 function updateGraduationYear(event: Event) {
-  const raw = (event.target as HTMLInputElement).value.trim()
+  const raw = (event.target as HTMLInputElement).value
+  const trimmed = raw.trim()
   yearInput.value = raw
-  if (raw === '') {
+  if (trimmed === '') {
     yearError.value = null
     emit('update:modelValue', {
       ...props.modelValue,
@@ -153,13 +189,25 @@ function updateGraduationYear(event: Event) {
     })
     return
   }
-  if (!/^\d{4}$/.test(raw)) {
+  if (!/^\d{4}$/.test(trimmed)) {
     yearError.value = `Enter a 4-digit year between ${MIN_GRADUATION_YEAR} and ${MAX_GRADUATION_YEAR}.`
+    if (props.modelValue.graduationYear !== null) {
+      emit('update:modelValue', {
+        ...props.modelValue,
+        graduationYear: null,
+      })
+    }
     return
   }
-  const num = Number(raw)
+  const num = Number(trimmed)
   if (num < MIN_GRADUATION_YEAR || num > MAX_GRADUATION_YEAR) {
     yearError.value = `Graduation year must be between ${MIN_GRADUATION_YEAR} and ${MAX_GRADUATION_YEAR}.`
+    if (props.modelValue.graduationYear !== null) {
+      emit('update:modelValue', {
+        ...props.modelValue,
+        graduationYear: null,
+      })
+    }
     return
   }
   yearError.value = null
@@ -178,9 +226,10 @@ function updateWorkRights(event: Event) {
 }
 
 function updateAge(event: Event) {
-  const raw = (event.target as HTMLInputElement).value.trim()
+  const raw = (event.target as HTMLInputElement).value
+  const trimmed = raw.trim()
   ageInput.value = raw
-  if (raw === '') {
+  if (trimmed === '') {
     ageError.value = null
     emit('update:modelValue', {
       ...props.modelValue,
@@ -188,13 +237,25 @@ function updateAge(event: Event) {
     })
     return
   }
-  if (!/^\d+$/.test(raw)) {
+  if (!/^\d+$/.test(trimmed)) {
     ageError.value = `Enter a whole number between ${MIN_AGE} and ${MAX_AGE}.`
+    if (props.modelValue.age !== null) {
+      emit('update:modelValue', {
+        ...props.modelValue,
+        age: null,
+      })
+    }
     return
   }
-  const num = Number(raw)
+  const num = Number(trimmed)
   if (!Number.isSafeInteger(num) || num < MIN_AGE || num > MAX_AGE) {
     ageError.value = `Age must be a whole number between ${MIN_AGE} and ${MAX_AGE}.`
+    if (props.modelValue.age !== null) {
+      emit('update:modelValue', {
+        ...props.modelValue,
+        age: null,
+      })
+    }
     return
   }
   ageError.value = null
@@ -205,9 +266,10 @@ function updateAge(event: Event) {
 }
 
 function updateExperienceYears(event: Event) {
-  const raw = (event.target as HTMLInputElement).value.trim()
+  const raw = (event.target as HTMLInputElement).value
+  const trimmed = raw.trim()
   experienceInput.value = raw
-  if (raw === '') {
+  if (trimmed === '') {
     experienceError.value = null
     emit('update:modelValue', {
       ...props.modelValue,
@@ -215,17 +277,29 @@ function updateExperienceYears(event: Event) {
     })
     return
   }
-  if (!/^\d+$/.test(raw)) {
+  if (!/^\d+$/.test(trimmed)) {
     experienceError.value = `Enter a whole number between ${MIN_EXPERIENCE_YEARS} and ${MAX_EXPERIENCE_YEARS}.`
+    if (props.modelValue.experienceYears !== null) {
+      emit('update:modelValue', {
+        ...props.modelValue,
+        experienceYears: null,
+      })
+    }
     return
   }
-  const num = Number(raw)
+  const num = Number(trimmed)
   if (
     !Number.isSafeInteger(num) ||
     num < MIN_EXPERIENCE_YEARS ||
     num > MAX_EXPERIENCE_YEARS
   ) {
     experienceError.value = `Work experience must be a whole number between ${MIN_EXPERIENCE_YEARS} and ${MAX_EXPERIENCE_YEARS}.`
+    if (props.modelValue.experienceYears !== null) {
+      emit('update:modelValue', {
+        ...props.modelValue,
+        experienceYears: null,
+      })
+    }
     return
   }
   experienceError.value = null
@@ -243,6 +317,7 @@ function handleSubmit() {
 }
 
 function clearProfile() {
+  majorInput.value = ''
   yearInput.value = ''
   ageInput.value = ''
   experienceInput.value = ''
@@ -303,7 +378,7 @@ function clearProfile() {
           type="text"
           class="text-input"
           :class="{ 'input-error': !!majorError }"
-          :value="props.modelValue.major ?? ''"
+          :value="majorInput"
           :maxlength="MAX_MAJOR_LENGTH + 10"
           placeholder="e.g. Computer Science"
           aria-describedby="profile-major-hint"
@@ -454,7 +529,7 @@ function clearProfile() {
       <p v-if="!props.canMatch" class="field-hint">
         Analyze a spreadsheet or job text in Step 1 first; you can re-check anytime without re-running the AI.
       </p>
-      <p v-else-if="props.dirty" class="dirty-hint" role="status">
+      <p v-else-if="props.dirty && !hasValidationError" class="dirty-hint" role="status">
         <span aria-hidden="true">●</span> Profile updated — click <strong>Update eligibility results</strong> to re-check.
       </p>
     </form>
