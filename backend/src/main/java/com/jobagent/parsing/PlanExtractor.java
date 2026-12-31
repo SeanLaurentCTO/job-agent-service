@@ -195,9 +195,10 @@ public class PlanExtractor {
             if (!evidenceExists(condition.evidence(), rows)) {
                 errors.add("通用条件的原文在对应单元格中不存在：" + condition);
             } else if (!Condition.WORK_RIGHTS.equals(condition.field()) && !isMinAge(condition, rows)
-                    && checkCondition(condition, rows) == null) {
+                    && !isAmbiguous(condition, rows) && checkCondition(condition, rows) == null) {
                 // 工作权利归不了类很常见，不因此退回整份方案，由 missesWorkRights 标记；
-                // 把年龄下限当成上限时也只丢弃该条件，下限另行读取
+                // 把年龄下限当成上限时也只丢弃该条件，下限另行读取；
+                // 分不清必须还是优先时修改方案也没有用，由 collectConditions 标记
                 errors.add("通用条件的 field 无效，或 value 与原文不一致：" + condition);
             }
         }
@@ -207,6 +208,11 @@ public class PlanExtractor {
     /** 用整个单元格的文字判定“优先”和“放宽”；未通过核对时返回 null。原文所在的单元格必须存在。 */
     private Condition checkCondition(GlobalCondition condition, SortedMap<Integer, Map<String, String>> rows) {
         return ConditionChecker.check(condition.field(), String.valueOf(condition.value()), true,
+                condition.evidence().text(), source(condition, rows));
+    }
+
+    private static boolean isAmbiguous(GlobalCondition condition, SortedMap<Integer, Map<String, String>> rows) {
+        return ConditionChecker.isAmbiguous(condition.field(), String.valueOf(condition.value()), true,
                 condition.evidence().text(), source(condition, rows));
     }
 
@@ -264,7 +270,7 @@ public class PlanExtractor {
         List<Condition> checked = sheet.globalConditions().stream()
                 .map(condition -> checkCondition(condition, rows)).filter(Objects::nonNull).toList();
         List<Condition> supported = new ArrayList<>(checked);
-        boolean unsupported = false;
+        boolean unsupported = sheet.globalConditions().stream().anyMatch(condition -> isAmbiguous(condition, rows));
         for (String text : rows.values().stream().flatMap(row -> row.values().stream()).toList()) {
             List<Condition> own = checked.stream().filter(condition -> text.contains(condition.evidence())).toList();
             RequirementGaps.Reviewed reviewed = RequirementGaps.review(text, own);

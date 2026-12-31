@@ -58,6 +58,7 @@ public final class RequirementTexts {
         RequirementGaps.Reviewed reviewed = RequirementGaps.review(sourceText, conditions);
         List<Condition> supported = reviewed.conditions();
         Set<String> gaps = new LinkedHashSet<>(checked.problems());
+        gaps.addAll(checked.ambiguous());
         gaps.addAll(reviewed.problems());
         gaps.addAll(RequirementGaps.missing(sourceText, supported));
         Stream.concat(job.fields().values().stream(), job.raw().values().stream())
@@ -117,7 +118,7 @@ public final class RequirementTexts {
             String text = batch.get(i);
             results.put(text, items.stream().filter(Objects::nonNull).filter(item -> item.id() == id).findFirst()
                     .map(item -> check(text, item))
-                    .orElse(new Checked(List.of(), List.of("没有返回拆分结果"))));
+                    .orElse(new Checked(List.of(), List.of("没有返回拆分结果"), List.of())));
         }
         return results;
     }
@@ -125,6 +126,7 @@ public final class RequirementTexts {
     private static Checked check(String text, Item item) {
         List<Condition> conditions = new ArrayList<>();
         List<String> problems = new ArrayList<>();
+        List<String> ambiguous = new ArrayList<>();
         for (RawCondition raw : item.conditions() == null ? List.<RawCondition>of() : item.conditions()) {
             // “有相关经验者优先”没有写年数，模型有时填 0，等于没有限制
             if (raw != null && Condition.EXPERIENCE.equals(raw.type()) && "0".equals(raw.value())) {
@@ -132,23 +134,30 @@ public final class RequirementTexts {
             }
             Condition condition = raw == null ? null
                     : ConditionChecker.check(raw.type(), raw.value(), raw.required(), raw.evidence(), text);
-            if (condition == null) {
+            if (condition == null && raw != null && ConditionChecker.isAmbiguous(raw.type(), raw.value(),
+                    raw.required(), raw.evidence(), text)) {
+                ambiguous.add("无法确定是必须还是优先：" + raw.evidence());
+            } else if (condition == null) {
                 problems.add("类型无效、原文不存在或值与原文不一致：" + raw);
             } else if (!conditions.contains(condition)) {
                 conditions.add(condition);
             }
         }
         WorkRightsChecker.uncovered(text, conditions).forEach(s -> problems.add(workRightsProblem(s)));
-        return new Checked(List.copyOf(conditions), List.copyOf(problems));
+        return new Checked(List.copyOf(conditions), List.copyOf(problems), List.copyOf(ambiguous));
     }
 
-    /** 一段文字核对后的条件和问题。 */
-    public record Checked(List<Condition> conditions, List<String> problems) {
+    /**
+     * 一段文字核对后的条件和问题。
+     *
+     * @param ambiguous 原文本身不明确的条件，重试无法解决
+     */
+    public record Checked(List<Condition> conditions, List<String> problems, List<String> ambiguous) {
 
         /** 没有需要拆分的内容 */
-        public static final Checked EMPTY = new Checked(List.of(), List.of());
+        public static final Checked EMPTY = new Checked(List.of(), List.of(), List.of());
 
         /** 调用模型失败，没有得到任何条件 */
-        public static final Checked CALL_FAILED = new Checked(List.of(), List.of("调用模型失败"));
+        public static final Checked CALL_FAILED = new Checked(List.of(), List.of("调用模型失败"), List.of());
     }
 }

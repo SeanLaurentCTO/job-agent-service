@@ -1,5 +1,6 @@
 package com.jobagent.parsing;
 
+import com.jobagent.parsing.PreferenceRules.Scope;
 import com.jobagent.parsing.model.Condition;
 import java.util.List;
 import java.util.Map;
@@ -40,10 +41,9 @@ final class ConditionChecker {
     private static final Pattern EDGE_PUNCTUATION = Pattern.compile("^[,;。、.]+|[,;。、.]+$");
 
     /** 换行的占位符，用来保留分句边界 */
-    private static final char LINE_BREAK = '\u0001';
+    static final char LINE_BREAK = '\u0001';
     private static final String SENTENCE_ENDS = ";。" + LINE_BREAK;
-    private static final String CLAUSE_ENDS = "," + SENTENCE_ENDS;
-    private static final String ENGLISH_CLAUSE_ENDS = "()" + CLAUSE_ENDS;
+    private static final String ENGLISH_CLAUSE_ENDS = "()," + SENTENCE_ENDS;
 
     private ConditionChecker() {
     }
@@ -65,8 +65,56 @@ final class ConditionChecker {
         if (Condition.WORK_RIGHTS.equals(type)) {
             return WorkRightsChecker.check(value, required, evidence, source);
         }
-        String text = source.lines().map(EnglishRules::normalize).filter(line -> !line.isEmpty())
+        String text = joinLines(source);
+        Matcher matcher = locate(evidence, text);
+        if (matcher == null) {
+            return null;
+        }
+        boolean isEnglish = !EnglishRules.hasChinese(evidence);
+        String sentence = expand(text, matcher, SENTENCE_ENDS);
+        Scope scope = scope(type, value, required, text, matcher);
+        boolean mustHave = required;
+        if (scope == Scope.UNCERTAIN || scope == Scope.REQUIRED && !required) {
+            return null;
+        }
+        if (scope == Scope.PREFERRED) {
+            mustHave = false;
+        } else if (scope == Scope.NONE && isEnglish) {
+            Boolean english = EnglishRules.required(required, fragmentOf(text, matcher),
+                    expand(text, matcher, ENGLISH_CLAUSE_ENDS), sentence,
+                    text.substring(0, matcher.start()).replace(LINE_BREAK, '\n'), text.substring(matcher.end()));
+            if (english == null) {
+                return null;
+            }
+            mustHave = english;
+        } else if (!required && !PreferenceRules.underPreferredHeading(text, matcher.start())) {
+            // 原文没有写优先，采用会漏掉硬条件
+            return null;
+        }
+        boolean relaxable = isRelaxed(sentence) || EnglishRules.hasEquivalent(sentence) || relaxedElsewhere(type, text);
+        // 全角数字等写法统一为标准值，匹配时才能比较
+        String standard = VERBATIM.contains(type) ? value.strip() : FieldParser.clean(value);
+        return new Condition(type, standard, mustHave, relaxable, evidence.strip());
+    }
+
+    /** 条件本身有原文依据，但无法确定是必须还是优先。这时重试也没有用，应标为不完整。 */
+    static boolean isAmbiguous(String type, String value, boolean required, String evidence, String source) {
+        if (type == null || value == null || evidence == null || Condition.WORK_RIGHTS.equals(type)
+                || !valueMatches(type, value, evidence)) {
+            return false;
+        }
+        String text = joinLines(source);
+        Matcher matcher = locate(evidence, text);
+        return matcher != null && scope(type, value, required, text, matcher) == Scope.UNCERTAIN;
+    }
+
+    private static String joinLines(String source) {
+        return source.lines().map(EnglishRules::normalize).filter(line -> !line.isEmpty())
                 .collect(Collectors.joining(String.valueOf(LINE_BREAK)));
+    }
+
+    /** 在原文中查找片段；找不到时返回 null。 */
+    private static Matcher locate(String evidence, String text) {
         String fragment = EDGE_PUNCTUATION.matcher(FieldParser.clean(EnglishRules.normalize(evidence))).replaceAll("");
         if (fragment.isEmpty()) {
             return null;
@@ -76,26 +124,29 @@ final class ConditionChecker {
                 .mapToObj(c -> Pattern.quote(Character.toString(c)))
                 .collect(Collectors.joining("[ " + LINE_BREAK + "]*")) + "(?!(?<=[A-Za-z])[A-Za-z])",
                 Pattern.CASE_INSENSITIVE).matcher(text);
-        if (!matcher.find()) {
-            return null;
+        return matcher.find() ? matcher : null;
+    }
+
+    /** 片段可能同时包含必须和优先的内容，因此按值所在的位置判断；值出现多次且结论不同时无法确定。 */
+    private static Scope scope(String type, String value, boolean required, String text, Matcher matcher) {
+        Pattern words = required ? PreferenceRules.PRIORITY : PreferenceRules.ANY;
+        String fragment = fragmentOf(text, matcher);
+        String v = FieldParser.clean(value);
+        Pattern position = Condition.EDUCATION.equals(type)
+                // “博士研究生”中的“研究生”不是硕士
+                ? Pattern.compile("(?<!博士)(" + String.join("|", EDUCATION_WORDS.get(v)) + ")")
+                : VERBATIM.contains(type) ? spaced(v) : Pattern.compile(number(v));
+        List<Scope> scopes = position.matcher(fragment).results().map(found -> PreferenceRules.scope(text,
+                matcher.start() + found.start(), matcher.start() + found.end(), type, words)).distinct().toList();
+        if (scopes.isEmpty()) {
+            return PreferenceRules.scope(text, matcher.start(), matcher.start() + 1, type, words);
         }
-        boolean isEnglish = !EnglishRules.hasChinese(evidence);
-        String clause = expand(text, matcher, isEnglish ? ENGLISH_CLAUSE_ENDS : CLAUSE_ENDS);
-        String sentence = expand(text, matcher, SENTENCE_ENDS);
-        boolean mustHave = required && !FieldParser.clean(clause).contains("优先");
-        if (isEnglish) {
-            Boolean english = EnglishRules.required(mustHave, fragmentOf(text, matcher), clause, sentence,
-                    text.substring(0, matcher.start()).replace(LINE_BREAK, '\n'), text.substring(matcher.end()));
-            // 中文分句已写明“优先”时不再按英文判断
-            if (english == null && !FieldParser.clean(clause).contains("优先")) {
-                return null;
-            }
-            mustHave = Boolean.TRUE.equals(english);
-        }
-        boolean relaxable = isRelaxed(sentence) || EnglishRules.hasEquivalent(sentence) || relaxedElsewhere(type, text);
-        // 全角数字等写法统一为标准值，匹配时才能比较
-        String standard = VERBATIM.contains(type) ? value.strip() : FieldParser.clean(value);
-        return new Condition(type, standard, mustHave, relaxable, evidence.strip());
+        return scopes.size() == 1 ? scopes.getFirst() : Scope.UNCERTAIN;
+    }
+
+    private static Pattern spaced(String value) {
+        return Pattern.compile(value.codePoints().mapToObj(c -> Pattern.quote(Character.toString(c)))
+                .collect(Collectors.joining("[ " + LINE_BREAK + "]*")), Pattern.CASE_INSENSITIVE);
     }
 
     private static String fragmentOf(String text, Matcher matcher) {

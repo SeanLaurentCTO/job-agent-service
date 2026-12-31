@@ -18,6 +18,7 @@ import java.util.concurrent.CompletionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.Stream;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.ai.chat.client.ChatClient;
@@ -70,7 +71,10 @@ public class RequirementServiceImpl implements RequirementService {
         askAll(failed, results, usage).forEach((text, retried) -> {
             // 重试后问题没有减少，就保留第一次的结果
             if (retried.problems().size() < results.get(text).problems().size()) {
-                results.put(text, retried);
+                // 重试时模型可能不再返回不明确的条件，不能因此当成完整
+                List<String> ambiguous = Stream.concat(results.get(text).ambiguous().stream(),
+                        retried.ambiguous().stream()).distinct().toList();
+                results.put(text, new Checked(retried.conditions(), retried.problems(), ambiguous));
             }
         });
 

@@ -215,6 +215,33 @@ class PlanExtractorTest {
 
     /** 岗位表标题中的下限只适用于该表，说明子表的适用于全部岗位；岗位行自己的下限不影响其他岗位。 */
     @Test
+    void marksJobsWhenGlobalPreferenceIsAmbiguous() throws IOException {
+        for (String note : List.of("本科及以上学历、有经验者优先", "本科及以上学历（有经验者优先）")) {
+            File file = dir.resolve("note.xlsx").toFile();
+            try (Workbook workbook = WorkbookFactory.create(true);
+                    FileOutputStream out = new FileOutputStream(file)) {
+                Sheet jobs = workbook.createSheet("岗位");
+                write(jobs, 1, "岗位名称");
+                write(jobs, 2, "会计");
+                write(workbook.createSheet("说明"), 1, note);
+                workbook.write(out);
+            }
+            ExtractionResult result = run(file, """
+                    {"sheets": [
+                      {"name": "岗位", "role": "jobs", "headerRows": [1], "dataStartRow": 2, "columns": {"A": "title"}},
+                      {"name": "说明", "role": "notes", "globalConditions": [
+                        {"field": "education", "value": "BACHELOR",
+                         "evidence": {"cell": "A1", "text": "本科及以上学历"}}]}]}""");
+            boolean isClear = note.contains("（");
+            // 修改方案解决不了，因此不退回，只标记岗位
+            assertThat(result.errors()).isEmpty();
+            assertThat(result.globalConditions()).hasSize(isClear ? 1 : 0);
+            assertThat(result.jobs()).hasSize(1).allMatch(job ->
+                    job.unrecognized().contains(RequirementGaps.UNSUPPORTED) != isClear);
+        }
+    }
+
+    @Test
     void sharesMinimumAgeWithTheRightJobs() throws IOException {
         File file = dir.resolve("ages.xlsx").toFile();
         try (Workbook workbook = WorkbookFactory.create(true); var out = new FileOutputStream(file)) {

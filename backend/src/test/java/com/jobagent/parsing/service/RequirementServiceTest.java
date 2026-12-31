@@ -96,6 +96,28 @@ class RequirementServiceTest {
     }
 
     @Test
+    void ambiguousPreferenceIsReportedAndNotRetried() {
+        String text = "本科及以上学历、有经验者优先";
+        String reply = """
+                {"items": [{"id": 1, "conditions": [
+                  {"type": "education", "value": "BACHELOR", "required": %s, "evidence": "本科及以上学历"}%s]}]}""";
+        for (String required : List.of("true", "false")) {
+            requests.clear();
+            RequirementOutcome outcome = split(request -> reply.formatted(required, ""), job(2, text, null));
+            assertThat(requests).hasSize(1);
+            assertThat(outcome.jobs().get(0).conditions()).isEmpty();
+            assertThat(outcome.jobs().get(0).problems()).anyMatch(problem -> problem.contains("必须还是优先"));
+        }
+
+        // 因其他问题重试时，模型不再返回这一条，也不能当成完整
+        String wrong = ", {\"type\": \"maxAge\", \"value\": \"30\", \"required\": true, \"evidence\": \"无\"}";
+        RequirementOutcome retried = split(request -> request.contains("上次的问题")
+                ? "{\"items\": [{\"id\": 1, \"conditions\": []}]}" : reply.formatted("true", wrong),
+                job(2, text, null));
+        assertThat(retried.jobs().get(0).problems()).anyMatch(problem -> problem.contains("必须还是优先"));
+    }
+
+    @Test
     void reportsProblemsInsteadOfInventingConditions() {
         for (String reply : List.of("不是 JSON", "{\"items\": []}", "{\"items\": null}",
                 GOOD.replace("35周岁以下", "年龄35周岁以下且身体健康"))) {

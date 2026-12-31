@@ -1,5 +1,6 @@
 package com.jobagent.parsing;
 
+import com.jobagent.parsing.PreferenceRules.Scope;
 import com.jobagent.parsing.model.Condition;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -107,7 +108,6 @@ final class RequirementGaps {
                     + "|(?<!\\b(any|all) )\\bmajors\\b"));
     private static final Pattern CERTIFICATE = Pattern.compile("证书|职称|资格证|执业资格|党员"
             + "|\\b(certifications?|certificates?|certified|licen[cs]ed?|chartered|registration)\\b");
-    private static final Pattern PREFERENCE = Pattern.compile("优先|优选|加分|为佳|者佳");
 
     private RequirementGaps() {
     }
@@ -124,30 +124,57 @@ final class RequirementGaps {
 
     /** 原文写明、但没有拆成条件的必须要求。优先条件漏拆不影响结论，不检查。 */
     static List<String> missing(String source, List<Condition> conditions) {
-        List<String> sentences = SENTENCE_END.splitAsStream(normalize(source))
-                .filter(sentence -> !PREFERENCE.matcher(sentence).find() && !EnglishRules.isPreference(sentence))
-                .toList();
+        String text = normalize(source);
+        // 中文“优先”可能只修饰一句话的一部分，不能跳过整句
+        List<String> sentences = SENTENCE_END.splitAsStream(text)
+                .filter(sentence -> PreferenceRules.ANY.matcher(sentence).find()
+                        || !EnglishRules.isPreference(sentence)).toList();
         List<String> problems = new ArrayList<>();
         STATED.forEach((type, pattern) -> {
             if (ofType(conditions, type).findAny().isEmpty()
-                    && sentences.stream().anyMatch(sentence -> pattern.matcher(sentence).find())) {
+                    && sentences.stream().anyMatch(sentence -> isStated(pattern, type, sentence))) {
                 problems.add("原文写明了要求，但没有拆成条件：" + type);
             }
         });
+        // 只拆出优先的硕士时，漏掉的必须本科也要发现；英文和“优先条件”栏目下的学历不在这里区分
+        boolean isRequiredOnly = EnglishRules.hasChinese(text) && !PreferenceRules.hasPreferredHeading(text);
         int highest = ofType(conditions, Condition.EDUCATION)
+                .filter(condition -> !isRequiredOnly || condition.required()
+                        || !EnglishRules.hasChinese(condition.evidence()))
                 .mapToInt(condition -> EDUCATION_VALUES.indexOf(condition.value()) + 1).max().orElse(0);
         // 同一句提到多个学历时，最低的一个才是要求；“硕士需 1 年经验”说的是年限，不是更高的学历要求
         if (sentences.stream()
                 .filter(sentence -> highest == 0 || !STATED.get(Condition.EXPERIENCE).matcher(sentence).find())
-                .map(sentence -> levels(LEVEL_PATTERN, sentence)).filter(levels -> !levels.isEmpty())
+                .map(RequirementGaps::statedLevels).filter(levels -> !levels.isEmpty())
                 .anyMatch(levels -> Collections.min(levels) > highest)) {
             problems.add("原文写明的学历没有拆成条件，或高于已拆出的学历");
         }
         if (ofType(conditions, Condition.GRADUATE_YEARS).findAny().isEmpty() && sentences.stream()
-                .anyMatch(sentence -> GRADUATION.matcher(sentence).find() && YEAR.matcher(sentence).find())) {
+                .anyMatch(sentence -> isStated(GRADUATION, Condition.GRADUATE_YEARS, sentence)
+                        && YEAR.matcher(sentence).find())) {
             problems.add("原文写明了毕业年份，但没有拆成条件");
         }
         return problems;
+    }
+
+    /** 一句话是否写明了某类要求，只修饰为优先的不算。 */
+    private static boolean isStated(Pattern pattern, String type, String sentence) {
+        return pattern.matcher(sentence).results().anyMatch(found -> !isPreferred(sentence, found.start(), type));
+    }
+
+    private static Set<Integer> statedLevels(String sentence) {
+        Set<Integer> levels = new TreeSet<>();
+        Matcher matcher = LEVEL_PATTERN.matcher(sentence);
+        while (matcher.find()) {
+            if (!isPreferred(sentence, matcher.start(), Condition.EDUCATION)) {
+                levels.add(level(matcher));
+            }
+        }
+        return levels;
+    }
+
+    private static boolean isPreferred(String sentence, int start, String type) {
+        return PreferenceRules.scope(sentence, start, start + 1, type, PreferenceRules.ANY) == Scope.PREFERRED;
     }
 
     /** 检查一段要求，返回修正后的条件和发现的问题。 */
